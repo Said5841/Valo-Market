@@ -1,0 +1,682 @@
+"""
+valorant_store.py - Valorant Mağaza, Paket, Cüzdan, Gece Pazarı ve Envanter / Loadout Çekme Motoru.
+valapidocs.techchrism.me ve ValorantClientAPI standartlarına tam uyumludur.
+"""
+
+from __future__ import annotations
+import base64
+import json
+import logging
+from dataclasses import dataclass
+from typing import List, Optional, Dict, Tuple
+from curl_cffi import requests
+
+import config
+from riot_auth import RiotAuthClient, RiotTokens
+
+logger = logging.getLogger("ValorantStore")
+
+
+@dataclass
+class WalletInfo:
+    vp: int = 0
+    radianite: int = 0
+    kingdom_credits: int = 0
+
+
+@dataclass
+class StoreItem:
+    uuid: str
+    name: str
+    icon_url: str
+    price: Optional[int] = None
+
+
+@dataclass
+class BundleInfo:
+    uuid: str
+    name: str
+    icon_url: str
+    price: int
+    remaining_seconds: int
+
+
+@dataclass
+class NightMarketItem:
+    uuid: str
+    name: str
+    icon_url: str
+    original_price: int
+    discounted_price: int
+    discount_percent: int
+
+
+@dataclass
+class AccessoryItem:
+    uuid: str
+    name: str
+    item_type_name: str
+    icon_url: str
+    price: int
+
+
+@dataclass
+class StoreResult:
+    items: List[StoreItem]
+    remaining_seconds: int
+    wallet: Optional[WalletInfo] = None
+    bundle: Optional[BundleInfo] = None
+    night_market: Optional[List[NightMarketItem]] = None
+    accessory_store: Optional[List[AccessoryItem]] = None
+    accessory_remaining_seconds: int = 0
+    shard: str = "eu"
+
+
+@dataclass
+class EquippedGun:
+    weapon_name: str
+    category: str
+    skin_name: str
+    icon_url: Optional[str] = None
+    charm_name: Optional[str] = None
+
+
+@dataclass
+class PlayerLoadoutResult:
+    player_name: str
+    account_level: int
+    player_card_name: str
+    player_card_image: str
+    player_title: str
+    guns: List[EquippedGun]
+    total_owned_skins: int
+    shard: str
+
+
+CATEGORY_TITLES = {
+    "EEquippableCategory::Melee": "🗡️ BIÇAK / YAKIN DÖVÜŞ",
+    "EEquippableCategory::Rifle": "🔫 TÜFEKLER",
+    "EEquippableCategory::Sniper": "🎯 DÜRBÜNLÜ TÜFEKLER",
+    "EEquippableCategory::Sidearm": "🔫 TABANCALAR",
+    "EEquippableCategory::SMG": "⚡ HAFİF MAKİNELİ (SMG)",
+    "EEquippableCategory::Shotgun": "💣 POMPALI TÜFEKLER",
+    "EEquippableCategory::Heavy": "💥 AĞIR SİLAHLAR",
+}
+
+CATEGORY_ORDER = {
+    "EEquippableCategory::Melee": 1,
+    "EEquippableCategory::Rifle": 2,
+    "EEquippableCategory::Sniper": 3,
+    "EEquippableCategory::Sidearm": 4,
+    "EEquippableCategory::SMG": 5,
+    "EEquippableCategory::Shotgun": 6,
+    "EEquippableCategory::Heavy": 7,
+}
+
+
+class ValorantStoreClient:
+    # Tüm kullanıcı oturumları için ortak valorant-api.com silah ve skin önbelleği
+    _shared_weapons_cache: Optional[Dict[str, Any]] = None
+
+    def __init__(self, auth_client: Optional[RiotAuthClient] = None, user_id: Optional[int | str] = None):
+        if auth_client:
+            self.auth_client = auth_client
+        elif user_id is not None:
+            self.auth_client = RiotAuthClient(user_id=user_id)
+        else:
+            self.auth_client = RiotAuthClient()
+
+        self.session = requests.Session(impersonate="chrome120")
+
+
+    def _get_player_shard(self, tokens: RiotTokens) -> str:
+        """valapidocs standartlarına göre kullanıcının canlı oyun bölgesini (shard) otomatik tespit eder."""
+        try:
+            resp = self.session.put(
+                config.PAS_GEO_URL,
+                headers={
+                    "Authorization": f"Bearer {tokens.access_token}",
+                    "Content-Type": "application/json"
+                },
+                json={"id_token": tokens.id_token},
+                timeout=10
+            )
+            if resp.status_code == 200:
+                affinities = resp.json().get("affinities", {})
+                live_shard = affinities.get("live")
+                if live_shard:
+                    logger.info(f"Hesap sunucu bölgesi (shard) otomatik tespit edildi: {live_shard}")
+                    return live_shard
+        except Exception as e:
+            logger.warning(f"Bölge tespiti yapılamadı, varsayılan kullanılacak: {e}")
+        return config.RIOT_REGION or "eu"
+
+    def _get_riot_client_version(self) -> str:
+        """valorant-api.com üzerinden dinamik olarak güncel istemci sürümünü çeker."""
+        try:
+            resp = self.session.get(config.VALORANT_API_VERSION_URL, timeout=10)
+            if resp.status_code == 200:
+                data = resp.json()
+                client_version = data.get("data", {}).get("riotClientVersion")
+                if client_version:
+                    return client_version
+        except Exception as e:
+            logger.warning(f"Dinamik istemci sürümü alınamadı, fallback kullanılacak: {e}")
+        
+        return "release-09.07-shipping-1-2940250"
+
+    def _get_skin_details(self, skin_level_uuid: str) -> tuple[str, str]:
+        """valorant-api.com üzerinden skin adını ve görsel linkini çeker."""
+        url = f"{config.VALORANT_API_ITEM_URL}/{skin_level_uuid}?language={config.STORE_LANGUAGE}"
+        try:
+            resp = self.session.get(url, timeout=10)
+            if resp.status_code == 200:
+                data = resp.json().get("data", {})
+                name = data.get("displayName", "Bilinmeyen Skin")
+                icon = data.get("displayIcon") or ""
+                return name, icon
+        except Exception as e:
+            logger.warning(f"Skin detayı alınamadı ({skin_level_uuid}): {e}")
+        
+        return "Bilinmeyen Silah Skini", ""
+
+    def _get_bundle_details(self, bundle_uuid: str) -> tuple[str, str]:
+        """valorant-api.com üzerinden koleksiyon paketi adını ve görselini çeker."""
+        url = f"{config.VALORANT_API_BUNDLE_URL}/{bundle_uuid}?language={config.STORE_LANGUAGE}"
+        try:
+            resp = self.session.get(url, timeout=10)
+            if resp.status_code == 200:
+                data = resp.json().get("data", {})
+                name = data.get("displayName", "Öne Çıkan Paket")
+                icon = data.get("displayIcon") or data.get("verticalPromoImage") or ""
+                return name, icon
+        except Exception as e:
+            logger.warning(f"Paket detayı alınamadı ({bundle_uuid}): {e}")
+        
+        return "Öne Çıkan Paket", ""
+
+    def _get_accessory_details(self, item_type_id: str, item_id: str) -> tuple[str, str, str]:
+        """Aksesuar mağazası eşyasının (kart, unvan, sprey, uğurluk) türünü, adını ve görselini çeker."""
+        type_names = {
+            "dbe8757a-9e92-4ed4-b39f-9dfc589691d4": ("Oyuncu Kartı", "playercards"),
+            "de7da847-4d01-4e42-99ab-62404e49405b": ("Unvan", "playertitles"),
+            "0e38b510-41a5-402a-9418-4228965f3f0a": ("Silah Uğurluğu", "buddies"),
+            "d354c595-4ccf-4c60-ab10-e6eead5923ca": ("Sprey", "sprays")
+        }
+        
+        fallback_type, api_path = type_names.get(item_type_id, ("Aksesuar", "playercards"))
+        url = f"https://valorant-api.com/v1/{api_path}/{item_id}?language={config.STORE_LANGUAGE}"
+        try:
+            resp = self.session.get(url, timeout=10)
+            if resp.status_code == 200:
+                data = resp.json().get("data", {})
+                name = data.get("displayName") or data.get("titleText") or "Aksesuar"
+                icon = data.get("displayIcon") or data.get("largeArt") or data.get("fullTransparentIcon") or ""
+                return fallback_type, name, icon
+        except Exception as e:
+            logger.warning(f"Aksesuar detayı alınamadı ({item_id}): {e}")
+
+        return fallback_type, "Aksesuar Eşyası", ""
+
+    def _get_weapons_data(self) -> Dict[str, Any]:
+        """valorant-api.com üzerinden tüm silah, skin ve chroma verilerini tek seferde önbelleğe alır."""
+        if ValorantStoreClient._shared_weapons_cache is not None:
+            return ValorantStoreClient._shared_weapons_cache
+
+        try:
+            url = f"{config.VALORANT_API_WEAPONS_URL}?language={config.STORE_LANGUAGE}"
+            resp = self.session.get(url, timeout=12)
+            if resp.status_code == 200:
+                weapons_list = resp.json().get("data", [])
+                weapon_map = {}
+                skin_map = {}
+                for w in weapons_list:
+                    w_name = w.get("displayName", "Bilinmeyen Silah")
+                    w_cat = w.get("category", "")
+                    weapon_map[w.get("uuid", "").lower()] = {
+                        "name": w_name,
+                        "category": w_cat
+                    }
+                    for skin in w.get("skins", []):
+                        for lvl in skin.get("levels", []):
+                            skin_map[lvl.get("uuid", "").lower()] = {
+                                "weapon": w_name,
+                                "category": w_cat,
+                                "skin": lvl.get("displayName", w_name),
+                                "icon": lvl.get("displayIcon")
+                            }
+                        for chr in skin.get("chromas", []):
+                            skin_map[chr.get("uuid", "").lower()] = {
+                                "weapon": w_name,
+                                "category": w_cat,
+                                "skin": chr.get("displayName", w_name),
+                                "icon": chr.get("fullRender") or chr.get("displayIcon")
+                            }
+                ValorantStoreClient._shared_weapons_cache = {
+                    "weapon_map": weapon_map,
+                    "skin_map": skin_map
+                }
+                return ValorantStoreClient._shared_weapons_cache
+        except Exception as e:
+            logger.warning(f"Silah verisi önbelleği alınamadı: {e}")
+
+
+        return {"weapon_map": {}, "skin_map": {}}
+
+    def _decode_player_name(self, id_token: str) -> str:
+        """id_token JWT payload'ından oyuncu adını ve etiketini (Riot ID) çözer."""
+        try:
+            parts = id_token.split(".")
+            if len(parts) >= 2:
+                payload_b64 = parts[1] + "=" * (-len(parts[1]) % 4)
+                data = json.loads(base64.b64decode(payload_b64).decode("utf-8"))
+                acct = data.get("acct", {})
+                game_name = acct.get("game_name")
+                tag_line = acct.get("tag_line")
+                if game_name and tag_line:
+                    return f"{game_name}#{tag_line}"
+                elif game_name:
+                    return game_name
+        except Exception as e:
+            logger.debug(f"Oyuncu adı çözülemedi: {e}")
+        return "Valorant Oyuncusu"
+
+    def _get_player_card(self, card_uuid: str) -> tuple[str, str]:
+        """Oyuncu kartı adını ve büyük görselini çeker."""
+        default_art = "https://media.valorant-api.com/playercards/920957bd-4517-2e67-3402-92a0b782c678/largeart.png"
+        if not card_uuid:
+            return ("Standart Kart", default_art)
+        try:
+            url = f"{config.VALORANT_API_PLAYERCARD_URL}/{card_uuid}?language={config.STORE_LANGUAGE}"
+            resp = self.session.get(url, timeout=8)
+            if resp.status_code == 200:
+                data = resp.json().get("data", {})
+                return (
+                    data.get("displayName", "Standart Kart"),
+                    data.get("largeArt") or data.get("wideArt") or default_art
+                )
+        except Exception as e:
+            logger.warning(f"Oyuncu kartı bilgisi alınamadı: {e}")
+        return ("Standart Kart", default_art)
+
+    def _get_player_title(self, title_uuid: str) -> str:
+        """Oyuncu unvanını çeker."""
+        if not title_uuid:
+            return ""
+        try:
+            url = f"{config.VALORANT_API_PLAYERTITLE_URL}/{title_uuid}?language={config.STORE_LANGUAGE}"
+            resp = self.session.get(url, timeout=8)
+            if resp.status_code == 200:
+                return resp.json().get("data", {}).get("titleText", "")
+        except Exception:
+            pass
+        return ""
+
+    def _get_buddy_details(self, buddy_level_uuid: str) -> Optional[str]:
+        """Uğurluk (charm) adını çeker."""
+        if not buddy_level_uuid:
+            return None
+        try:
+            url = f"{config.VALORANT_API_BUDDY_URL}/{buddy_level_uuid}?language={config.STORE_LANGUAGE}"
+            resp = self.session.get(url, timeout=5)
+            if resp.status_code == 200:
+                return resp.json().get("data", {}).get("displayName")
+        except Exception:
+            pass
+        return None
+
+    def _get_account_level(self, shard: str, puuid: str, headers: dict) -> int:
+        """Oyuncunun gerçek hesap seviyesini account-xp API'sinden çeker."""
+        try:
+            url = f"https://pd.{shard}.a.pvp.net/account-xp/v1/players/{puuid}"
+            resp = self.session.get(url, headers=headers, timeout=8)
+            if resp.status_code == 200:
+                return resp.json().get("Progress", {}).get("Level", 0)
+        except Exception as e:
+            logger.debug(f"Hesap seviyesi alınamadı: {e}")
+        return 0
+
+    def _get_total_owned_skins(self, shard: str, puuid: str, headers: dict) -> int:
+        """Oyuncunun sahip olduğu toplam silah skin adedini çeker."""
+        try:
+            url = f"https://pd.{shard}.a.pvp.net/store/v1/entitlements/{puuid}/{config.SKIN_ENTITLEMENT_TYPE}"
+            resp = self.session.get(url, headers=headers, timeout=8)
+            if resp.status_code == 200:
+                return len(resp.json().get("Entitlements", []))
+        except Exception as e:
+            logger.debug(f"Sahip olunan skinler alınamadı: {e}")
+        return 0
+
+    def fetch_wallet(self, tokens: Optional[RiotTokens] = None, shard: Optional[str] = None) -> WalletInfo:
+        """Kullanıcının cüzdan bakiyesini (VP, RP, KC) çeker."""
+        if tokens is None:
+            tokens = self.auth_client.authenticate()
+        if shard is None:
+            shard = self._get_player_shard(tokens)
+        client_version = self._get_riot_client_version()
+
+        headers = {
+            "Authorization": f"Bearer {tokens.access_token}",
+            "X-Riot-Entitlements-JWT": tokens.entitlements_token,
+            "X-Riot-ClientVersion": client_version,
+            "X-Riot-ClientPlatform": config.CLIENT_PLATFORM,
+        }
+        wallet_url = f"https://pd.{shard}.a.pvp.net/store/v1/wallet/{tokens.puuid}"
+        resp = self.session.get(wallet_url, headers=headers, timeout=10)
+        if resp.status_code == 200:
+            balances = resp.json().get("Balances", {})
+            return WalletInfo(
+                vp=balances.get(config.VP_CURRENCY_ID, 0),
+                radianite=balances.get(config.RADIANITE_CURRENCY_ID, 0),
+                kingdom_credits=balances.get(config.KC_CURRENCY_ID, 0)
+            )
+        raise RuntimeError(f"Cüzdan verisi alınamadı. HTTP {resp.status_code}: {resp.text}")
+
+    def fetch_player_loadout(self, retry_on_auth_fail: bool = True) -> PlayerLoadoutResult:
+        """
+        Kullanıcının o an kuşanmış olduğu tüm silah skinlerini,
+        oyuncu kartını, unvanını ve hesap seviyesini çeker (Player Loadout).
+        """
+        tokens: RiotTokens = self.auth_client.authenticate()
+        shard = self._get_player_shard(tokens)
+        client_version = self._get_riot_client_version()
+
+        headers = {
+            "Authorization": f"Bearer {tokens.access_token}",
+            "X-Riot-Entitlements-JWT": tokens.entitlements_token,
+            "X-Riot-ClientVersion": client_version,
+            "X-Riot-ClientPlatform": config.CLIENT_PLATFORM,
+        }
+
+        # v3 playerloadout endpoint'i (Riot güncel standardı)
+        loadout_url = f"https://pd.{shard}.a.pvp.net/personalization/v3/players/{tokens.puuid}/playerloadout"
+        logger.info(f"Kullanıcı envanter/loadout verisi çekiliyor: {loadout_url}")
+        resp = self.session.get(loadout_url, headers=headers, timeout=15)
+
+        if resp.status_code in (401, 403) and retry_on_auth_fail:
+            logger.warning("Loadout isteği yetki hatası (401/403) aldı. Oturum baştan yenileniyor...")
+            if self.auth_client.tokens_path.exists():
+                try:
+                    self.auth_client.tokens_path.unlink()
+                except Exception:
+                    pass
+            return self.fetch_player_loadout(retry_on_auth_fail=False)
+
+        if resp.status_code != 200:
+            raise RuntimeError(f"Loadout verisi alınamadı. HTTP {resp.status_code}: {resp.text}")
+
+        loadout_data = resp.json()
+        guns_data = loadout_data.get("Guns", [])
+        identity_data = loadout_data.get("Identity", {})
+
+        # Oyuncu profil detayları
+        player_name = self._decode_player_name(tokens.id_token)
+        account_level = self._get_account_level(shard, tokens.puuid, headers) or identity_data.get("AccountLevel", 0)
+        card_uuid = identity_data.get("PlayerCardID", "")
+        card_name, card_image = self._get_player_card(card_uuid)
+        title_uuid = identity_data.get("PlayerTitleID", "")
+        title_text = self._get_player_title(title_uuid)
+        total_owned = self._get_total_owned_skins(shard, tokens.puuid, headers)
+
+        # Silah ve skin haritasını yükle
+        cache = self._get_weapons_data()
+        weapon_map = cache.get("weapon_map", {})
+        skin_map = cache.get("skin_map", {})
+
+        equipped_guns: List[EquippedGun] = []
+        for gun in guns_data:
+            gun_uuid = gun.get("ID", "").lower()
+            lvl_uuid = gun.get("SkinLevelID", "").lower()
+            chr_uuid = gun.get("ChromaID", "").lower()
+            charm_lvl_uuid = gun.get("CharmLevelID")
+
+            w_info = weapon_map.get(gun_uuid, {})
+            w_name = w_info.get("name", "Bilinmeyen Silah")
+            w_cat = w_info.get("category", "")
+
+            # Skin ve stil bilgisi
+            skin_info = skin_map.get(chr_uuid) or skin_map.get(lvl_uuid)
+            if skin_info:
+                skin_name = skin_info.get("skin", w_name)
+                icon_url = skin_info.get("icon")
+            else:
+                skin_name = f"Standart {w_name}"
+                icon_url = None
+
+            charm_name = self._get_buddy_details(charm_lvl_uuid) if charm_lvl_uuid else None
+
+            equipped_guns.append(
+                EquippedGun(
+                    weapon_name=w_name,
+                    category=w_cat,
+                    skin_name=skin_name,
+                    icon_url=icon_url,
+                    charm_name=charm_name
+                )
+            )
+
+        # Silahları kategoriye göre düzenle
+        equipped_guns.sort(key=lambda g: (CATEGORY_ORDER.get(g.category, 99), g.weapon_name))
+
+        return PlayerLoadoutResult(
+            player_name=player_name,
+            account_level=account_level,
+            player_card_name=card_name,
+            player_card_image=card_image,
+            player_title=title_text,
+            guns=equipped_guns,
+            total_owned_skins=total_owned,
+            shard=shard
+        )
+
+    def fetch_owned_skins(self, retry_on_auth_fail: bool = True) -> Dict[str, List[str]]:
+        """
+        Kullanıcının sahip olduğu tüm skinleri çeker ve silahlara göre gruplanmış sözlük olarak döndürür:
+        { "VANDAL": ["Yağmacı Vandal", "Gaia'nın İntikamı Vandal", ...], "PHANTOM": [...] }
+        """
+        tokens: RiotTokens = self.auth_client.authenticate()
+        shard = self._get_player_shard(tokens)
+        client_version = self._get_riot_client_version()
+
+        headers = {
+            "Authorization": f"Bearer {tokens.access_token}",
+            "X-Riot-Entitlements-JWT": tokens.entitlements_token,
+            "X-Riot-ClientVersion": client_version,
+            "X-Riot-ClientPlatform": config.CLIENT_PLATFORM,
+        }
+
+        url = f"https://pd.{shard}.a.pvp.net/store/v1/entitlements/{tokens.puuid}/{config.SKIN_ENTITLEMENT_TYPE}"
+        logger.info(f"Sahip olunan skinler çekiliyor: {url}")
+        resp = self.session.get(url, headers=headers, timeout=15)
+
+        if resp.status_code in (401, 403) and retry_on_auth_fail:
+            if self.auth_client.tokens_path.exists():
+                try:
+                    self.auth_client.tokens_path.unlink()
+                except Exception:
+                    pass
+            return self.fetch_owned_skins(retry_on_auth_fail=False)
+
+        if resp.status_code != 200:
+            raise RuntimeError(f"Sahip olunan skinler alınamadı. HTTP {resp.status_code}")
+
+        items = resp.json().get("Entitlements", [])
+        cache = self._get_weapons_data()
+        skin_map = cache.get("skin_map", {})
+
+        grouped: Dict[str, List[str]] = {}
+        for it in items:
+            item_id = it.get("ItemID", "").lower()
+            skin_info = skin_map.get(item_id)
+            if skin_info:
+                w_name = skin_info["weapon"]
+                s_name = skin_info["skin"]
+                if w_name not in grouped:
+                    grouped[w_name] = []
+                if s_name not in grouped[w_name]:
+                    grouped[w_name].append(s_name)
+
+        return grouped
+
+    def fetch_daily_store(self, retry_on_auth_fail: bool = True) -> StoreResult:
+        """
+        Kullanıcının günlük mağaza tekliflerini, bakiyesini, öne çıkan paketini ve gece pazarını çeker.
+        """
+        tokens: RiotTokens = self.auth_client.authenticate()
+        shard = self._get_player_shard(tokens)
+        client_version = self._get_riot_client_version()
+
+        headers = {
+            "Authorization": f"Bearer {tokens.access_token}",
+            "X-Riot-Entitlements-JWT": tokens.entitlements_token,
+            "X-Riot-ClientVersion": client_version,
+            "X-Riot-ClientPlatform": config.CLIENT_PLATFORM,
+            "Content-Type": "application/json"
+        }
+
+        # 1. Adım: Cüzdan Bakiyesini Çek
+        wallet_info = None
+        wallet_url = f"https://pd.{shard}.a.pvp.net/store/v1/wallet/{tokens.puuid}"
+        try:
+            w_resp = self.session.get(wallet_url, headers=headers, timeout=10)
+            if w_resp.status_code == 200:
+                balances = w_resp.json().get("Balances", {})
+                wallet_info = WalletInfo(
+                    vp=balances.get(config.VP_CURRENCY_ID, 0),
+                    radianite=balances.get(config.RADIANITE_CURRENCY_ID, 0),
+                    kingdom_credits=balances.get(config.KC_CURRENCY_ID, 0)
+                )
+        except Exception as e:
+            logger.warning(f"Cüzdan bakiyesi alınamadı: {e}")
+
+        # 2. Adım: Mağaza (Storefront v3 POST)
+        store_url = f"https://pd.{shard}.a.pvp.net/store/v3/storefront/{tokens.puuid}"
+        logger.info(f"Mağaza verisi çekiliyor: {store_url}")
+        resp = self.session.post(store_url, headers=headers, json={}, timeout=15)
+
+        if resp.status_code in (401, 403) and retry_on_auth_fail:
+            logger.warning("Mağaza isteği yetki hatası (401/403) aldı. Oturum baştan yenileniyor...")
+            if self.auth_client.tokens_path.exists():
+                try:
+                    self.auth_client.tokens_path.unlink()
+                except Exception:
+                    pass
+            return self.fetch_daily_store(retry_on_auth_fail=False)
+
+        if resp.status_code == 404:
+            raise RuntimeError(
+                "Bu hesapta Valorant mağazası bulunamadı (HTTP 404). "
+                "Bu hesapla daha önce Valorant oyununa hiç girilmemiş ve oyun profili oluşturulmamış. "
+                "Lütfen bilgisayarda en az bir kez Valorant'a giriş yapmış aktif bir hesap kullanın."
+            )
+
+        if resp.status_code != 200:
+            raise RuntimeError(f"Mağaza endpoint'i hata döndürdü. HTTP: {resp.status_code}, Yanıt: {resp.text}")
+
+        store_data = resp.json()
+
+        # 3. Adım: Günlük 4 Silah Teklifi
+        skins_panel = store_data.get("SkinsPanelLayout", {})
+        skin_uuids = skins_panel.get("SingleItemOffers", [])
+        remaining_seconds = skins_panel.get("SingleItemOffersRemainingDurationInSeconds", 0)
+
+        # 4. Adım: Fiyat Haritası
+        price_map: Dict[str, int] = {}
+        single_item_store_offers = skins_panel.get("SingleItemStoreOffers", [])
+        for offer in single_item_store_offers:
+            offer_id = offer.get("OfferID")
+            cost_dict = offer.get("Cost", {})
+            vp_price = cost_dict.get(config.VP_CURRENCY_ID)
+            if offer_id and vp_price is not None:
+                price_map[offer_id] = int(vp_price)
+
+        items: List[StoreItem] = []
+        for uuid in skin_uuids:
+            name, icon = self._get_skin_details(uuid)
+            price = price_map.get(uuid)
+            items.append(StoreItem(uuid=uuid, name=name, icon_url=icon, price=price))
+
+        # 5. Adım: Öne Çıkan Paket (Featured Bundle)
+        bundle_info = None
+        f_bundle_container = store_data.get("FeaturedBundle", {})
+        featured_bundles = f_bundle_container.get("Bundles", [])
+        if not featured_bundles and "Bundle" in f_bundle_container:
+            featured_bundles = [f_bundle_container["Bundle"]]
+
+        if featured_bundles:
+            f_bundle = featured_bundles[0]
+            bundle_asset_id = f_bundle.get("DataAssetID")
+            bundle_cost = f_bundle.get("TotalDiscountedCost", {}).get(config.VP_CURRENCY_ID, 0)
+            if not bundle_cost:
+                bundle_cost = f_bundle.get("TotalBaseCost", {}).get(config.VP_CURRENCY_ID, 0)
+            bundle_remaining = f_bundle.get("DurationRemainingInSeconds") or f_bundle_container.get("BundleRemainingDurationInSeconds", 0)
+            if bundle_asset_id:
+                b_name, b_icon = self._get_bundle_details(bundle_asset_id)
+                bundle_info = BundleInfo(
+                    uuid=bundle_asset_id,
+                    name=b_name,
+                    icon_url=b_icon,
+                    price=bundle_cost,
+                    remaining_seconds=bundle_remaining
+                )
+
+        # 6. Adım: Gece Pazarı (BonusStore / Night Market)
+        night_market_items = None
+        bonus_store = store_data.get("BonusStore")
+        if bonus_store and "BonusStoreOffers" in bonus_store:
+            night_market_items = []
+            for b_offer in bonus_store.get("BonusStoreOffers", []):
+                rewards = b_offer.get("Offer", {}).get("Rewards", [])
+                item_uuid = rewards[0].get("ItemID") if rewards else None
+                orig_cost = b_offer.get("Offer", {}).get("Cost", {}).get(config.VP_CURRENCY_ID, 0)
+                disc_cost = b_offer.get("DiscountCosts", {}).get(config.VP_CURRENCY_ID, 0)
+                disc_percent = b_offer.get("DiscountPercent", 0)
+                if item_uuid:
+                    nm_name, nm_icon = self._get_skin_details(item_uuid)
+                    night_market_items.append(
+                        NightMarketItem(
+                            uuid=item_uuid,
+                            name=nm_name,
+                            icon_url=nm_icon,
+                            original_price=orig_cost,
+                            discounted_price=disc_cost,
+                            discount_percent=disc_percent
+                        )
+                    )
+
+        # 7. Adım: Aksesuar Mağazası (AccessoryStore / Kingdom Credits)
+        accessory_items = None
+        accessory_remaining_seconds = 0
+        accessory_store = store_data.get("AccessoryStore")
+        if accessory_store and "AccessoryStoreOffers" in accessory_store:
+            accessory_remaining_seconds = accessory_store.get("AccessoryStoreRemainingDurationInSeconds", 0)
+            accessory_items = []
+            for a_offer in accessory_store.get("AccessoryStoreOffers", []):
+                offer_data = a_offer.get("Offer", {})
+                kc_cost = offer_data.get("Cost", {}).get(config.KC_CURRENCY_ID, 0)
+                rewards = offer_data.get("Rewards", [])
+                if rewards:
+                    item_type_id = rewards[0].get("ItemTypeID")
+                    item_id = rewards[0].get("ItemID")
+                    if item_id:
+                        t_name, a_name, a_icon = self._get_accessory_details(item_type_id, item_id)
+                        accessory_items.append(
+                            AccessoryItem(
+                                uuid=item_id,
+                                name=a_name,
+                                item_type_name=t_name,
+                                icon_url=a_icon,
+                                price=kc_cost
+                            )
+                        )
+
+        return StoreResult(
+            items=items,
+            remaining_seconds=remaining_seconds,
+            wallet=wallet_info,
+            bundle=bundle_info,
+            night_market=night_market_items,
+            accessory_store=accessory_items,
+            accessory_remaining_seconds=accessory_remaining_seconds,
+            shard=shard
+        )

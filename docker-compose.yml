@@ -1,0 +1,14 @@
+services:
+  valobot:
+    build: .
+    container_name: valo-magaza-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      # Oturum tokenları ve çerezlerin kalıcı olması için mount ediyoruz
+      - ./tokens.json:/app/tokens.json
+      - ./cookies.json:/app/cookies.json
+    environment:
+      - TZ=Europe/Istanbul
+      - PYTHONUNBUFFERED=1
