@@ -11,16 +11,17 @@
 
 ## 🇹🇷 Türkçe
 
-Bilgisayarda Valorant istemcisinin açık olmasına gerek kalmadan, Riot Sign-On (RSO) kimlik doğrulama akışını kullanan ve Telegram üzerinden günlük mağazanızı, cüzdanınızı ve envanterinizi ileten **çoklu kullanıcı (multi-user)** destekli otomasyon botu.
+Bilgisayarda Valorant istemcisinin açık olmasına gerek kalmadan, Riot Sign-On (RSO) kimlik doğrulama akışını kullanan ve Telegram üzerinden günlük mağazanızı, cüzdanınızı ve envanterinizi ileten **çoklu kullanıcı ve çoklu dil destekli** otomasyon botu.
 
 ### 🚀 Özellikler
 
-- **Çoklu Kullanıcı Desteği:** Her kullanıcı `/token` komutuyla kendi Riot hesabını bağlayabilir. Oturumlar `data/users/<chat_id>/` altında tamamen izole saklanır.
+- **Çoklu Dil Desteği:** Türkçe (`tr`), English (`en`), Español (`es`) ve Deutsch (`de`). Kullanıcı `/dil` komutuyla dilini anında değiştirebilir; klavye menüleri, Valorant API silah adları ve komut listesi seçilen dile göre otomatik uyarlanır.
+- **Çoklu Kullanıcı Mimarisi:** Her kullanıcı `/token` komutuyla kendi Riot hesabını bağlayabilir. Oturumlar `data/users/<chat_id>/` altında tamamen izole saklanır.
 - **Şifresiz Tarayıcı Girişi (`/token`):** Riot şifrenizi bota yazmanıza gerek kalmadan resmi Riot giriş sayfası üzerinden yönlendirme linki ile güvenli oturum açılır.
 - **Cloudflare & WAF Bypass:** `curl_cffi` (`impersonate="chrome120"`) ile TLS parmak izi ve HTTP/2 denetimlerini aşar.
 - **Dinamik Shard Tespiti:** Hesabınızın bulunduğu sunucu bölgesini (`EU`, `NA`, vb.) otomatik tespit eder.
 - **Zengin Medya Grubu:** 4 günlük silah kaplamasını tek bir mesajda fotoğraflı Telegram albümü (`send_media_group`) olarak gönderir (`/magaza`).
-- **Oyuncu Envanteri & Loadout:** Kuşanılmış silah skinlerini, uğurluklarını, oyuncu kartını, unvanını ve seviyesini gösterir (`/envanter`).
+- **Oyuncu Envanteri & Loadout:** Kuşanılmış silah skinlerini, stillerini, uğurluklarını, oyuncu kartını, unvanını ve seviyesini gösterir (`/envanter`).
 - **Skin Defteri:** Sahip olunan tüm silah skinlerini silahlara göre gruplayarak listeler (`/skindefteri`).
 - **Canlı Cüzdan & Gece Pazarı:** VP, Radyanit (RP) ve Kingdom Credits (KC) bakiyenizi (`/cuzdan`) ve aktifse Gece Pazarı tekliflerinizi (`/gecepazari`) gösterir.
 - **Aksesuar Mağazası:** Kingdom Credits ile satılan haftalık aksesuarları listeler (`/aksesuar`).
@@ -40,7 +41,6 @@ TELEGRAM_BOT_TOKEN=bot_tokeniniz
 AUTHORIZED_CHAT_ID=admin_chat_id_numaraniz
 ALLOW_ALL_USERS=true
 RIOT_REGION=eu
-STORE_LANGUAGE=tr-TR
 ```
 
 ### 🤖 Çalıştırma
@@ -55,7 +55,7 @@ docker compose up -d --build
 sudo systemctl restart valobot
 ```
 
-### 💬 Komutlar
+### 💬 Komutlar (Türkçe)
 - `/magaza` - Günlük 4 mağaza teklifini ve fiyatları fotoğraf albümüyle getirir.
 - `/envanter` - Kuşanılmış skinler, uğurluklar ve oyuncu kartını gösterir.
 - `/skindefteri` - Sahip olunan tüm skinlerin koleksiyonunu listeler.
@@ -63,6 +63,7 @@ sudo systemctl restart valobot
 - `/aksesuar` - Kingdom Credits aksesuar mağazasını listeler.
 - `/gecepazari` - Gece Pazarı indirimli tekliflerini listeler.
 - `/token` - Resmi Riot giriş linki alır ve oturumu bağlar.
+- `/dil` - Bot dilini değiştirir (Türkçe, English, Español, Deutsch).
 - `/bildirim` - 03:01 otomatik mağaza bildirimini açar/kapatır.
 - `/cikis` - Bağlı Riot hesabının oturumunu kapatır ve tokenları siler.
 - `/durum` - Botun çalışma durumunu ve zamanlayıcıyı kontrol eder.
@@ -72,20 +73,21 @@ sudo systemctl restart valobot
 
 ## 🇬🇧 English
 
-A multi-user Telegram bot that interacts with the Riot Sign-On (RSO) authorization flow to track your daily Valorant store, inventory, wallet, and Night Market without launching the game client.
+A multi-user and multilingual Telegram bot that interacts with the Riot Sign-On (RSO) authorization flow to track your daily Valorant store, inventory, wallet, and Night Market without launching the game client.
 
 ### 🚀 Features
 
+- **Multilingual Support:** English (`en`), Turkish (`tr`), Spanish (`es`), and German (`de`). Users can switch languages instantly with `/language`; menus, Valorant API skin names, and commands adapt dynamically.
 - **Multi-User Architecture:** Each user can link their own Riot account via `/token`. Sessions are strictly isolated under `data/users/<chat_id>/`.
 - **Passwordless Browser Authentication (`/token`):** No need to enter credentials into the bot. Log in via official Riot website and paste the redirect URL.
 - **Cloudflare & Anti-Bot Bypass:** Uses `curl_cffi` (`impersonate="chrome120"`) to replicate authentic TLS client fingerprints.
 - **Dynamic Shard Detection:** Automatically identifies your active game region (`EU`, `NA`, `AP`, `KR`, etc.).
-- **Rich Media Groups:** Sends your 4 daily weapon skins as a clean, single Telegram photo album (`/magaza`).
-- **Player Loadout & Profile:** Displays equipped skins, chromas, buddies, player card, title, and account level (`/envanter`).
-- **Collection Book:** Lists all owned weapon skins categorized by firearm (`/skindefteri`).
-- **Live Wallet & Night Market:** Checks VP, Radianite (RP), Kingdom Credits (KC) (`/cuzdan`), and active Night Market discounts (`/gecepazari`).
-- **Accessory Store:** Shows weekly Kingdom Credits cosmetic offers (`/aksesuar`).
-- **Automated Daily Notification:** APScheduler sends updated store offers every night at **03:01 UTC+3** (`/bildirim`).
+- **Rich Media Groups:** Sends your 4 daily weapon skins as a clean, single Telegram photo album (`/store`).
+- **Player Loadout & Profile:** Displays equipped skins, chromas, buddies, player card, title, and account level (`/inventory`).
+- **Collection Book:** Lists all owned weapon skins categorized by firearm (`/collection`).
+- **Live Wallet & Night Market:** Checks VP, Radianite (RP), Kingdom Credits (KC) (`/wallet`), and active Night Market discounts (`/nightmarket`).
+- **Accessory Store:** Shows weekly Kingdom Credits cosmetic offers (`/accessory`).
+- **Automated Daily Notification:** APScheduler sends updated store offers every night at **03:01 UTC+3** (`/notify`).
 
 ### 🛠 Setup
 
@@ -101,7 +103,6 @@ TELEGRAM_BOT_TOKEN=your_bot_token
 AUTHORIZED_CHAT_ID=your_admin_chat_id
 ALLOW_ALL_USERS=true
 RIOT_REGION=eu
-STORE_LANGUAGE=en-US
 ```
 
 ### 🤖 Running
@@ -116,37 +117,39 @@ docker compose up -d --build
 sudo systemctl restart valobot
 ```
 
-### 💬 Bot Commands
-- `/magaza` - View daily 4 featured weapon skins and VP prices in a photo album.
-- `/envanter` - View equipped weapons, buddies, and player card.
-- `/skindefteri` - View full collection of all owned skins.
-- `/cuzdan` - Check VP, Radianite, and Kingdom Credits balances.
-- `/aksesuar` - Check weekly Accessory Store items.
-- `/gecepazari` - View personal Night Market discounts.
+### 💬 Bot Commands (English)
+- `/store` - View daily 4 featured weapon skins and VP prices in a photo album.
+- `/inventory` - View equipped weapons, buddies, and player card.
+- `/collection` - View full collection of all owned skins.
+- `/wallet` - Check VP, Radianite, and Kingdom Credits balances.
+- `/accessory` - Check weekly Accessory Store items.
+- `/nightmarket` - View personal Night Market discounts.
 - `/token` - Obtain official Riot login link and link/refresh session.
-- `/bildirim` - Toggle daily store notification.
-- `/cikis` - Log out and securely erase stored tokens.
-- `/durum` - Check bot status and scheduler info.
-- `/yardim` - Show user guide and help.
+- `/language` - Change bot language (English, Turkish, Spanish, German).
+- `/notify` - Toggle daily store notification.
+- `/logout` - Log out and securely erase stored tokens.
+- `/status` - Check bot status and scheduler info.
+- `/help` - Show user guide and help.
 
 ---
 
 ## 🇪🇸 Español
 
-Un bot de Telegram multiusuario que interactúa con el flujo de autenticación de Riot Sign-On (RSO) para consultar tu tienda diaria de Valorant, inventario, billetera y Mercado Nocturno sin necesidad de abrir el juego.
+Un bot de Telegram multiusuario y multilingüe que interactúa con el flujo de autenticación de Riot Sign-On (RSO) para consultar tu tienda diaria de Valorant, inventario, billetera y Mercado Nocturno sin necesidad de abrir el juego.
 
 ### 🚀 Características
 
+- **Soporte Multilingüe:** Español (`es`), Inglés (`en`), Turco (`tr`) y Alemán (`de`). Cambia el idioma en cualquier momento con `/idioma`; los menús, nombres de skins de la API de Valorant y la lista de comandos se adaptan al instante.
 - **Arquitectura Multiusuario:** Cada usuario puede vincular su propia cuenta de Riot con el comando `/token`. Las sesiones se guardan de forma aislada en `data/users/<chat_id>/`.
 - **Autenticación Segura vía Navegador (`/token`):** No necesitas escribir tu contraseña en el bot. Inicias sesión en la web oficial de Riot y pegas el enlace de redirección.
 - **Protección Cloudflare & WAF:** Usa `curl_cffi` (`impersonate="chrome120"`) para replicar la huella TLS de Chrome y evitar bloqueos.
 - **Detección Dinámica de Región:** Detecta automáticamente el servidor de tu cuenta (`EU`, `NA`, `LATAM`, etc.).
-- **Álbum de Fotos Enriquecido:** Envía las 4 ofertas diarias de skins como un único álbum fotográfico en Telegram (`/magaza`).
-- **Inventario y Perfil:** Muestra las armas equipadas, accesorios, tarjeta de jugador, título y nivel de cuenta (`/envanter`).
-- **Colección de Skins:** Lista todas las skins en propiedad agrupadas por arma (`/skindefteri`).
-- **Billetera y Mercado Nocturno:** Consulta balances de VP, Radianita (RP), Kingdom Credits (KC) (`/cuzdan`) y ofertas del Mercado Nocturno (`/gecepazari`).
-- **Tienda de Accesorios:** Muestra cosméticos semanales que se pueden comprar con Kingdom Credits (`/aksesuar`).
-- **Notificación Diaria Automática:** Envía las nuevas ofertas de la tienda cada noche de forma programada (`/bildirim`).
+- **Álbum de Fotos Enriquecido:** Envía las 4 ofertas diarias de skins como un único álbum fotográfico en Telegram (`/tienda`).
+- **Inventario y Perfil:** Muestra las armas equipadas, accesorios, tarjeta de jugador, título y nivel de cuenta (`/inventario`).
+- **Colección de Skins:** Lista todas las skins en propiedad agrupadas por arma (`/coleccion`).
+- **Billetera y Mercado Nocturno:** Consulta balances de VP, Radianita (RP), Kingdom Credits (KC) (`/billetera`) y ofertas del Mercado Nocturno (`/mercadonocturno`).
+- **Tienda de Accesorios:** Muestra cosméticos semanales que se pueden comprar con Kingdom Credits (`/accesorios`).
+- **Notificación Diaria Automática:** Envía las nuevas ofertas de la tienda cada noche de forma programada (`/notificaciones`).
 
 ### 🛠 Instalación
 
@@ -162,7 +165,6 @@ TELEGRAM_BOT_TOKEN=tu_token_de_bot
 AUTHORIZED_CHAT_ID=tu_chat_id_de_administrador
 ALLOW_ALL_USERS=true
 RIOT_REGION=eu
-STORE_LANGUAGE=es-ES
 ```
 
 ### 🤖 Ejecución
@@ -177,37 +179,39 @@ docker compose up -d --build
 sudo systemctl restart valobot
 ```
 
-### 💬 Comandos del Bot
-- `/magaza` - Consulta las 4 skins diarias y sus precios en un álbum.
-- `/envanter` - Muestra tu equipamiento actual, tarjeta y nivel.
-- `/skindefteri` - Colección completa de skins obtenidas.
-- `/cuzdan` - Saldo de VP, Radianita y Kingdom Credits.
-- `/aksesuar` - Tienda de accesorios semanales.
-- `/gecepazari` - Descuentos activos del Mercado Nocturno.
+### 💬 Comandos del Bot (Español)
+- `/tienda` - Consulta las 4 skins diarias y sus precios en un álbum.
+- `/inventario` - Muestra tu equipamiento actual, tarjeta y nivel.
+- `/coleccion` - Colección completa de skins obtenidas.
+- `/billetera` - Saldo de VP, Radianita y Kingdom Credits.
+- `/accesorios` - Tienda de accesorios semanales.
+- `/mercadonocturno` - Descuentos activos del Mercado Nocturno.
 - `/token` - Obtener enlace oficial de inicio de sesión de Riot y vincular cuenta.
-- `/bildirim` - Activar o desactivar notificaciones diarias.
-- `/cikis` - Cerrar sesión y eliminar tokens guardados.
-- `/durum` - Estado del bot y del programador de tareas.
-- `/yardim` - Guía de uso y ayuda.
+- `/idioma` - Cambiar idioma del bot (Español, English, Türkçe, Deutsch).
+- `/notificaciones` - Activar o desactivar notificaciones diarias.
+- `/salir` - Cerrar sesión y eliminar tokens guardados.
+- `/estado` - Estado del bot y del programador de tareas.
+- `/ayuda` - Guía de uso y ayuda.
 
 ---
 
 ## 🇩🇪 Deutsch
 
-Ein mehrbenutzerfähiger Telegram-Bot, der den Riot Sign-On (RSO) Authentifizierungsfluss nutzt, um deinen täglichen Valorant-Shop, dein Inventar, Guthaben und den Nachtmarkt abzufragen, ohne das Spiel starten zu müssen.
+Ein mehrbenutzerfähiger und mehrsprachiger Telegram-Bot, der den Riot Sign-On (RSO) Authentifizierungsfluss nutzt, um deinen täglichen Valorant-Shop, dein Inventar, Guthaben und den Nachtmarkt abzufragen, ohne das Spiel starten zu müssen.
 
 ### 🚀 Funktionen
 
+- **Mehrsprachigkeit:** Deutsch (`de`), Englisch (`en`), Spanisch (`es`) und Türkisch (`tr`). Die Sprache kann jederzeit über `/sprache` geändert werden; Menüs, Waffen-Skin-Namen der Valorant-API und Befehle passen sich automatisch an.
 - **Mehrbenutzer-Unterstützung:** Jeder Benutzer kann über `/token` seinen eigenen Riot-Account verknüpfen. Sitzungen werden isoliert unter `data/users/<chat_id>/` gespeichert.
 - **Passwortlose Browser-Anmeldung (`/token`):** Keine Passworteingabe im Bot erforderlich. Einfach über die offizielle Riot-Website einloggen und den Weiterleitungslink senden.
 - **Cloudflare & WAF-Bypass:** Nutzt `curl_cffi` (`impersonate="chrome120"`), um echte TLS-Fingerabdrücke zu simulieren.
 - **Automatische Shard-Erkennung:** Erkennt automatisch deine Spielregion (`EU`, `NA`, etc.).
-- **Fotoalbum-Vorschau:** Sendet die 4 täglichen Waffen-Skins als übersichtliches Telegram-Fotoalbum (`/magaza`).
-- **Spieler-Ausrüstung & Profil:** Zeigt ausgerüstete Skins, Talismane, Spielerkarte, Titel und Account-Level an (`/envanter`).
-- **Skin-Sammlung:** Listet alle Skins auf, die sich in deinem Besitz befinden, sortiert nach Waffentyp (`/skindefteri`).
-- **Live-Guthaben & Nachtmarkt:** Ruft VP, Radianit-Punkte (RP) und Kingdom Credits (KC) ab (`/cuzdan`) sowie Nachtmarkt-Angebote (`/gecepazari`).
-- **Zubehör-Shop:** Listet wöchentliche Accessoires auf, die mit Kingdom Credits erhältlich sind (`/aksesuar`).
-- **Automatische Benachrichtigungen:** Sendet jede Nacht automatisch die neuen Shop-Angebote per Scheduler (`/bildirim`).
+- **Fotoalbum-Vorschau:** Sendet die 4 täglichen Waffen-Skins als übersichtliches Telegram-Fotoalbum (`/shop`).
+- **Spieler-Ausrüstung & Profil:** Zeigt ausgerüstete Skins, Talismane, Spielerkarte, Titel und Account-Level an (`/ausruestung`).
+- **Skin-Sammlung:** Listet alle Skins auf, die sich in deinem Besitz befinden, sortiert nach Waffentyp (`/sammlung`).
+- **Live-Guthaben & Nachtmarkt:** Ruft VP, Radianit-Punkte (RP) und Kingdom Credits (KC) ab (`/guthaben`) sowie Nachtmarkt-Angebote (`/nachtmarkt`).
+- **Zubehör-Shop:** Listet wöchentliche Accessoires auf, die mit Kingdom Credits erhältlich sind (`/zubehoer`).
+- **Automatische Benachrichtigungen:** Sendet jede Nacht automatisch die neuen Shop-Angebote per Scheduler (`/benachrichtigung`).
 
 ### 🛠 Installation
 
@@ -223,7 +227,6 @@ TELEGRAM_BOT_TOKEN=dein_bot_token
 AUTHORIZED_CHAT_ID=deine_admin_chat_id
 ALLOW_ALL_USERS=true
 RIOT_REGION=eu
-STORE_LANGUAGE=de-DE
 ```
 
 ### 🤖 Starten
@@ -238,15 +241,16 @@ docker compose up -d --build
 sudo systemctl restart valobot
 ```
 
-### 💬 Bot-Befehle
-- `/magaza` - Tägliche 4 Shop-Angebote mit Preisen als Fotoalbum ansehen.
-- `/envanter` - Aktuell ausgerüstete Skins, Talismane und Spielerkarte anzeigen.
-- `/skindefteri` - Gesamte Skin-Sammlung auflisten.
-- `/cuzdan` - VP-, Radianit- und Kingdom Credits-Guthaben abfragen.
-- `/aksesuar` - Wöchentlichen Zubehör-Shop anzeigen.
-- `/gecepazari` - Angebote aus dem Nachtmarkt anzeigen.
+### 💬 Bot-Befehle (Deutsch)
+- `/shop` - Tägliche 4 Shop-Angebote mit Preisen als Fotoalbum ansehen.
+- `/ausruestung` - Aktuell ausgerüstete Skins, Talismane und Spielerkarte anzeigen.
+- `/sammlung` - Gesamte Skin-Sammlung auflisten.
+- `/guthaben` - VP-, Radianit- und Kingdom Credits-Guthaben abfragen.
+- `/zubehoer` - Wöchentlichen Zubehör-Shop anzeigen.
+- `/nachtmarkt` - Angebote aus dem Nachtmarkt anzeigen.
 - `/token` - Offiziellen Riot-Login-Link abrufen und Sitzung verknüpfen.
-- `/bildirim` - Tägliche Shop-Benachrichtigung ein-/ausschalten.
-- `/cikis` - Abmelden und gespeicherte Tokens sicher löschen.
-- `/durum` - Status des Bots und Schedulers prüfen.
-- `/yardim` - Hilfe und Bedienungsanleitung aufrufen.
+- `/sprache` - Bot-Sprache ändern (Deutsch, English, Español, Türkçe).
+- `/benachrichtigung` - Tägliche Shop-Benachrichtigung ein-/ausschalten.
+- `/abmelden` - Abmelden und gespeicherte Tokens sicher löschen.
+- `/status` - Status des Bots und Schedulers prüfen.
+- `/hilfe` - Hilfe und Bedienungsanleitung aufrufen.

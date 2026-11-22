@@ -27,6 +27,7 @@ class UserProfile:
     riot_name: Optional[str] = None
     shard: str = "eu"
     daily_notify: bool = True
+    language: str = "tr"
     created_at: int = 0
     last_active: int = 0
 
@@ -53,10 +54,16 @@ class UserManager:
                     riot_name TEXT,
                     shard TEXT DEFAULT 'eu',
                     daily_notify INTEGER DEFAULT 1,
+                    language TEXT DEFAULT 'tr',
                     created_at INTEGER,
                     last_active INTEGER
                 )
             """)
+            # Mevcut veritabanında 'language' sütunu yoksa otomatik ekle
+            cur = conn.execute("PRAGMA table_info(users)")
+            cols = [row["name"] for row in cur.fetchall()]
+            if "language" not in cols:
+                conn.execute("ALTER TABLE users ADD COLUMN language TEXT DEFAULT 'tr'")
             conn.commit()
 
         # Admin kullanıcısını veritabanında başlat
@@ -80,6 +87,7 @@ class UserManager:
                     riot_name=row["riot_name"],
                     shard=row["shard"] or "eu",
                     daily_notify=bool(row["daily_notify"]),
+                    language=row["language"] if "language" in row.keys() and row["language"] else "tr",
                     created_at=row["created_at"] or 0,
                     last_active=row["last_active"] or 0
                 )
@@ -130,6 +138,17 @@ class UserManager:
             )
             conn.commit()
 
+    def set_user_language(self, chat_id: int, lang: str) -> None:
+        """Kullanıcının dil tercihini günceller."""
+        now = int(time.time())
+        with self._get_connection() as conn:
+            conn.execute(
+                "UPDATE users SET language = ?, last_active = ? WHERE chat_id = ?",
+                (lang, now, chat_id)
+            )
+            conn.commit()
+        logger.info(f"Kullanıcı ({chat_id}) dil tercihi güncellendi: {lang}")
+
     def toggle_daily_notify(self, chat_id: int) -> bool:
         """Kullanıcının 03:01 otomatik mağaza bildirimini açar veya kapatır."""
         user = self.get_user(chat_id)
@@ -155,6 +174,7 @@ class UserManager:
                     riot_name=row["riot_name"],
                     shard=row["shard"] or "eu",
                     daily_notify=bool(row["daily_notify"]),
+                    language=row["language"] if "language" in row.keys() and row["language"] else "tr",
                     created_at=row["created_at"] or 0,
                     last_active=row["last_active"] or 0
                 )
@@ -174,6 +194,7 @@ class UserManager:
                     riot_name=row["riot_name"],
                     shard=row["shard"] or "eu",
                     daily_notify=bool(row["daily_notify"]),
+                    language=row["language"] if "language" in row.keys() and row["language"] else "tr",
                     created_at=row["created_at"] or 0,
                     last_active=row["last_active"] or 0
                 )

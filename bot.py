@@ -1,7 +1,7 @@
 """
-bot.py - Çoklu Kullanıcı (Multi-User) Destekli Valorant Telegram Botu.
+bot.py - Çoklu Kullanıcı ve Çoklu Dil Destekli Valorant Telegram Botu.
+Desteklenen Diller: Türkçe (tr), English (en), Español (es), Deutsch (de).
 valapidocs.techchrism.me ve ValorantClientAPI standartlarına tam uyumludur.
-Her kullanıcı kendi Riot oturumunu (token/cookie) tamamen izole bir şekilde kullanır.
 """
 
 from __future__ import annotations
@@ -19,21 +19,27 @@ from telebot.types import (
     KeyboardButton,
     InlineKeyboardMarkup,
     InlineKeyboardButton,
-    BotCommand,
     CallbackQuery,
-    Message
+    Message,
+    BotCommandScopeChat
 )
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 
 import config
+from i18n import (
+    SUPPORTED_LANGUAGES,
+    DEFAULT_LANGUAGE,
+    get_text,
+    get_api_language,
+    get_bot_commands
+)
 from riot_auth import RiotAuthError
 from user_manager import UserManager, UserProfile
 from valorant_store import (
     ValorantStoreClient,
     StoreResult,
-    PlayerLoadoutResult,
-    CATEGORY_TITLES
+    PlayerLoadoutResult
 )
 
 logging.basicConfig(
@@ -48,56 +54,67 @@ config.validate_config()
 bot = telebot.TeleBot(token=config.TELEGRAM_BOT_TOKEN, parse_mode="HTML")
 user_db = UserManager()
 
-# Kullanıcı bazlı izole ValorantStoreClient önbelleği
-_store_clients: Dict[int, ValorantStoreClient] = {}
+# Kullanıcı bazlı izole ValorantStoreClient önbelleği: { (chat_id, lang): client }
+_store_clients: Dict[tuple[int, str], ValorantStoreClient] = {}
+
+
+def get_user_lang(chat_id: int) -> str:
+    """Kullanıcının tercih ettiği dil kodunu (tr, en, es, de) döndürür."""
+    user = user_db.get_user(chat_id)
+    if user and user.language in SUPPORTED_LANGUAGES:
+        return user.language
+    return DEFAULT_LANGUAGE
 
 
 def get_store_client(chat_id: int) -> ValorantStoreClient:
-    """Belirtilen kullanıcı (chat_id) için izole edilmiş ValorantStoreClient döndürür."""
-    if chat_id not in _store_clients:
-        _store_clients[chat_id] = ValorantStoreClient(user_id=chat_id)
-    return _store_clients[chat_id]
+    """Belirtilen kullanıcı (chat_id) için diline uygun izole ValorantStoreClient döndürür."""
+    lang = get_user_lang(chat_id)
+    cache_key = (chat_id, lang)
+    if cache_key not in _store_clients:
+        api_lang = get_api_language(lang)
+        _store_clients[cache_key] = ValorantStoreClient(user_id=chat_id, language=api_lang)
+    return _store_clients[cache_key]
 
 
-# Kalıcı Klavye Menü Butonları
-BTN_STORE = "🛒 Günlük Mağaza"
-BTN_LOADOUT = "🎒 Envanter & Profil"
-BTN_WALLET = "💰 Cüzdan Bakiyesi"
-BTN_ACCESSORY = "🟣 Aksesuar Mağazası"
-BTN_NIGHTMARKET = "🌙 Gece Pazarı"
-BTN_SKINS = "📦 Skin Defteri"
-BTN_TOKEN = "🔑 Giriş / Token"
-BTN_HELP = "ℹ️ Nasıl Kullanılır?"
-BTN_STATUS = "⚙️ Bot Durumu"
-
-
-def get_main_menu_keyboard() -> ReplyKeyboardMarkup:
+def get_main_menu_keyboard(lang: str = DEFAULT_LANGUAGE) -> ReplyKeyboardMarkup:
     """Kullanıcının klavyesinin üzerinde her zaman hazır duran kalıcı menü butonları."""
     markup = ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
-    markup.add(KeyboardButton(BTN_STORE), KeyboardButton(BTN_LOADOUT))
-    markup.add(KeyboardButton(BTN_WALLET), KeyboardButton(BTN_ACCESSORY))
-    markup.add(KeyboardButton(BTN_NIGHTMARKET), KeyboardButton(BTN_SKINS))
-    markup.add(KeyboardButton(BTN_TOKEN), KeyboardButton(BTN_HELP))
+    markup.add(
+        KeyboardButton(get_text(lang, "btn_store")),
+        KeyboardButton(get_text(lang, "btn_loadout"))
+    )
+    markup.add(
+        KeyboardButton(get_text(lang, "btn_wallet")),
+        KeyboardButton(get_text(lang, "btn_accessory"))
+    )
+    markup.add(
+        KeyboardButton(get_text(lang, "btn_nightmarket")),
+        KeyboardButton(get_text(lang, "btn_skins"))
+    )
+    markup.add(
+        KeyboardButton(get_text(lang, "btn_token")),
+        KeyboardButton(get_text(lang, "btn_lang"))
+    )
+    markup.add(
+        KeyboardButton(get_text(lang, "btn_help")),
+        KeyboardButton(get_text(lang, "btn_status"))
+    )
     return markup
 
 
-def setup_bot_commands() -> None:
-    """Telegram sohbetindeki '/' menü butonuna komutları ve açıklamalarını kaydeder."""
-    commands = [
-        BotCommand("magaza", "🛒 Günlük 4 mağaza teklifi, paket ve fiyatlar"),
-        BotCommand("envanter", "🎒 Kuşanılan silahlar, seviye ve profil kartı"),
-        BotCommand("cuzdan", "💰 VP, Radyanit (RP) ve KC bakiyeleri"),
-        BotCommand("aksesuar", "🟣 Kingdom Credits Aksesuar Mağazası"),
-        BotCommand("gecepazari", "🌙 Gece Pazarı indirimli teklifleri"),
-        BotCommand("skindefteri", "📦 Hesaptaki tüm skinlerin tam koleksiyonu"),
-        BotCommand("token", "🔑 Giriş linki al ve Riot token yenile"),
-        BotCommand("bildirim", "🔔 03:01 günlük mağaza bildirimini aç/kapat"),
-        BotCommand("cikis", "🚪 Bağlı Riot hesabının oturumunu kapat"),
-        BotCommand("yardim", "ℹ️ Botun kullanımı ve detaylı rehber"),
-        BotCommand("durum", "⚙️ Bot ve sunucu çalışma durumu"),
-    ]
+def setup_chat_commands(chat_id: int, lang: str) -> None:
+    """Belirli bir sohbet için kullanıcının dilinde komut menüsünü kaydeder."""
     try:
-        bot.set_my_commands(commands)
+        commands = get_bot_commands(lang)
+        bot.set_my_commands(commands, scope=BotCommandScopeChat(chat_id))
+    except Exception as e:
+        logger.debug(f"Kullanıcıya özel komut menüsü ayarlanamadı (Chat ID {chat_id}): {e}")
+
+
+def setup_default_bot_commands() -> None:
+    """Telegram sohbetindeki '/' menü butonuna varsayılan komutları kaydeder."""
+    try:
+        bot.set_my_commands(get_bot_commands(DEFAULT_LANGUAGE))
         logger.info("Telegram komut menüsü (set_my_commands) başarıyla kaydedildi.")
     except Exception as e:
         logger.warning(f"Telegram komut menüsü kaydedilemedi: {e}")
@@ -107,23 +124,22 @@ def user_allowed(func):
     """
     Kullanıcının botu kullanma yetkisini kontrol eder.
     ALLOW_ALL_USERS=True ise bota yazan herkes kendi Riot hesabını bağlayarak kullanabilir.
-    ALLOW_ALL_USERS=False ise yalnızca ADMIN_CHAT_ID kullanabilir.
     """
     @functools.wraps(func)
     def wrapper(message: Message, *args, **kwargs):
         chat_id = message.chat.id
+        lang = get_user_lang(chat_id)
         if not config.ALLOW_ALL_USERS and chat_id != config.ADMIN_CHAT_ID:
             user_info = f"@{message.from_user.username}" if (message.from_user and message.from_user.username) else "Bilinmeyen"
             logger.warning(f"Yetkisiz erişim denemesi! Chat ID: {chat_id}, Kullanıcı: {user_info}")
             bot.send_message(
                 chat_id,
-                "🔒 <b>Bu bot şu anda özel (private) erişim modundadır.</b>\n\n"
-                "Kullanabilmek için lütfen bot yöneticisi ile iletişime geçin.",
+                get_text(lang, "private_mode_msg"),
                 parse_mode="HTML"
             )
             return
 
-        # Kullanıcıyı veritabanında kaydet veya güncelle (inline callback'lerde message.from_user bottur, onu ezme)
+        # Kullanıcıyı veritabanında kaydet veya güncelle (inline callback'lerde message.from_user bot olabilir)
         if message.from_user and not message.from_user.is_bot:
             user_db.register_or_update_user(
                 chat_id,
@@ -136,87 +152,66 @@ def user_allowed(func):
 
 
 def require_linked_account(chat_id: int) -> bool:
-    """Kullanıcının Riot oturumu olup olmadığını kontrol eder. Yoksa giriş yapmaya yönlendirir."""
+    """Kullanıcının Riot oturumu olup olmadığını kontrol eder. Yoksa yönlendirir."""
+    lang = get_user_lang(chat_id)
     client = get_store_client(chat_id)
     if not client.auth_client.has_saved_tokens():
         auth_url = client.auth_client.get_browser_auth_url()
         markup = InlineKeyboardMarkup()
-        markup.add(InlineKeyboardButton(text="🌐 Riot Giriş Sayfasına Git ↗️", url=auth_url))
-        text = (
-            "⚠️ <b>Henüz Bir Riot Hesabı Bağlamadınız!</b>\n"
-            "──────────────────────\n"
-            "Mağazanızı, cüzdanınızı ve envanterinizi görebilmek için önce Riot hesabınızla giriş yapmanız gerekir.\n\n"
-            "👉 <b>Nasıl Bağlanır?</b>\n"
-            "1️⃣ Aşağıdaki <b>'🌐 Riot Giriş Sayfasına Git'</b> butonuna dokunun.\n"
-            "2️⃣ Açılan Riot sayfasında kullanıcı adı ve şifrenizle giriş yapın.\n"
-            "3️⃣ Yönlendirildiğiniz sayfanın linkini kopyalayıp bu sohbete gönderin.\n\n"
-            "🔒 <i>Şifreniz bota asla kaydedilmez. Her kullanıcının verileri tamamen izoledir.</i>"
-        )
+        markup.add(InlineKeyboardButton(text=get_text(lang, "btn_open_auth"), url=auth_url))
+        text = get_text(lang, "no_account_title") + get_text(lang, "no_account_text")
         bot.send_message(chat_id, text, reply_markup=markup, parse_mode="HTML")
         return False
     return True
 
 
-def format_remaining_time(seconds: int) -> str:
-    """Kalan saniyeyi 'X saat Y dakika' formatına çevirir."""
+def format_remaining_time(seconds: int, lang: str = DEFAULT_LANGUAGE) -> str:
+    """Kalan saniyeyi kullanıcının diline göre biçimlendirir."""
     if seconds <= 0:
-        return "Yenileniyor..."
+        return get_text(lang, "time_renewing")
     td = timedelta(seconds=seconds)
     hours = td.seconds // 3600
     minutes = (td.seconds % 3600) // 60
-    return f"{hours} saat {minutes} dakika"
+    return get_text(lang, "time_format", hours=hours, minutes=minutes)
 
 
 def handle_error_with_guidance(chat_id: int, error: Exception, context_name: str = "İşlem") -> None:
     """Hataları analiz eder; token süresi bitmişse tek tıkla yenileme butonu gösterir."""
+    lang = get_user_lang(chat_id)
     err_str = str(error)
     is_auth_error = isinstance(error, RiotAuthError) or any(
         kw in err_str.lower()
-        for kw in ["token", "401", "unauthorized", "oturum", "expired", "forbidden", "cookie"]
+        for kw in ["token", "401", "unauthorized", "oturum", "expired", "forbidden", "cookie", "süresi doldu"]
     )
 
     if is_auth_error:
         client = get_store_client(chat_id)
         auth_url = client.auth_client.get_browser_auth_url()
         markup = InlineKeyboardMarkup()
-        markup.add(InlineKeyboardButton(text="🌐 Riot Giriş Sayfasına Git ↗️", url=auth_url))
+        markup.add(InlineKeyboardButton(text=get_text(lang, "btn_open_auth"), url=auth_url))
 
-        msg = (
-            "⚠️ <b>Riot Oturumunuzun Süresi Dolmuş!</b>\n"
-            "──────────────────────\n"
-            "Riot Games güvenlik sebebiyle oturum anahtarlarını belirli aralıklarla sonlandırır.\n\n"
-            "👉 <b>Çözüm Çok Kolay:</b>\n"
-            "1. Aşağıdaki <b>'🌐 Riot Giriş Sayfasına Git'</b> butonuna dokunun.\n"
-            "2. Giriş yaptıktan sonra yönlendirildiğiniz sayfanın linkini bu sohbete yapıştırıp gönderin.\n\n"
-            "Oturumunuz anında yenilenecektir!"
-        )
+        msg = get_text(lang, "auth_expired_title") + get_text(lang, "auth_expired_text")
         bot.send_message(chat_id, msg, reply_markup=markup, parse_mode="HTML")
     else:
-        bot.send_message(
-            chat_id,
-            f"❌ <b>{context_name} sırasında bir hata oluştu:</b>\n<code>{err_str}</code>\n\n"
-            "💡 <i>Sorun devam ederse <b>🔑 Giriş / Token</b> butonu ile oturumunuzu tazelemeyi deneyebilirsiniz.</i>",
-            parse_mode="HTML"
-        )
+        msg = get_text(lang, "generic_error", context=context_name, error=err_str)
+        bot.send_message(chat_id, msg, parse_mode="HTML")
 
 
-def build_store_caption(store_result: StoreResult) -> str:
+def build_store_caption(store_result: StoreResult, lang: str = DEFAULT_LANGUAGE) -> str:
     """Telegram albümünün ilk fotoğrafına eklenecek zengin başlık metnini hazırlar."""
     lines = [
-        "🛒 <b>GÜNLÜK VALORANT MAĞAZANIZ</b>",
-        f"🌍 <b>Sunucu (Shard):</b> <code>{store_result.shard.upper()}</code>",
-        f"⏱ <b>Kalan Süre:</b> {format_remaining_time(store_result.remaining_seconds)}",
+        get_text(lang, "store_caption_header"),
+        f"{get_text(lang, 'server_shard')} <code>{store_result.shard.upper()}</code>",
+        f"{get_text(lang, 'remaining_time')} {format_remaining_time(store_result.remaining_seconds, lang)}",
     ]
 
-    # Cüzdan Bakiyesi
     if store_result.wallet:
         w = store_result.wallet
-        lines.append(f"💰 <b>Cüzdan:</b> 🪙 {w.vp:,} VP | 💠 {w.radianite:,} RP | 🟣 {w.kingdom_credits:,} KC")
+        lines.append(get_text(lang, "wallet_line", vp=f"{w.vp:,}", rp=f"{w.radianite:,}", kc=f"{w.kingdom_credits:,}"))
 
-    # Öne Çıkan Paket
     if store_result.bundle:
         b = store_result.bundle
-        lines.append(f"📦 <b>Öne Çıkan Paket:</b> {b.name} (🪙 {b.price:,} VP)")
+        lines.append(get_text(lang, "featured_bundle", name=b.name, price=f"{b.price:,}"))
 
     lines.append("──────────────────────")
     for idx, item in enumerate(store_result.items, 1):
@@ -225,67 +220,70 @@ def build_store_caption(store_result: StoreResult) -> str:
 
     if store_result.accessory_store:
         lines.append("──────────────────────")
-        lines.append(f"🟣 <b>Aksesuar Mağazası:</b> {len(store_result.accessory_store)} teklif mevcut")
+        lines.append(get_text(lang, "accessory_line", count=len(store_result.accessory_store)))
 
     if store_result.night_market:
         lines.append("──────────────────────")
-        lines.append("🌙 <b>Gece Pazarı Aktif!</b> (İndirimli tekliflerinizi görüntüleyebilirsiniz)")
+        lines.append(get_text(lang, "night_market_active"))
 
     lines.append("──────────────────────")
-    lines.append("✨ <i>İyi oyunlar!</i>")
+    lines.append(get_text(lang, "have_fun"))
     return "\n".join(lines)
 
 
-def build_loadout_profile_caption(loadout: PlayerLoadoutResult) -> str:
+def build_loadout_profile_caption(loadout: PlayerLoadoutResult, lang: str = DEFAULT_LANGUAGE) -> str:
     """Oyuncu kartı fotoğrafının altına eklenecek profil özet metnini hazırlar."""
+    title_display = loadout.player_title or get_text(lang, "profile_not_set")
     return (
-        "🎴 <b>VALORANT OYUNCU PROFİLİ</b>\n"
-        f"👤 <b>Oyuncu:</b> <code>{loadout.player_name}</code>\n"
-        f"🎖 <b>Hesap Seviyesi:</b> <code>{loadout.account_level}</code>\n"
-        f"🏷 <b>Unvan:</b> <i>{loadout.player_title or 'Belirtilmemiş'}</i>\n"
-        f"🖼 <b>Kart:</b> {loadout.player_card_name}\n"
-        f"🌍 <b>Sunucu (Shard):</b> <code>{loadout.shard.upper()}</code>\n"
-        f"📦 <b>Toplam Sahip Olunan Skin:</b> <b>{loadout.total_owned_skins} Adet</b>\n"
+        f"{get_text(lang, 'profile_title')}\n"
+        f"{get_text(lang, 'profile_player')} <code>{loadout.player_name}</code>\n"
+        f"{get_text(lang, 'profile_level')} <code>{loadout.account_level}</code>\n"
+        f"{get_text(lang, 'profile_title_tag')} <i>{title_display}</i>\n"
+        f"{get_text(lang, 'profile_card')} {loadout.player_card_name}\n"
+        f"{get_text(lang, 'server_shard')} <code>{loadout.shard.upper()}</code>\n"
+        f"{get_text(lang, 'profile_skins_count', count=loadout.total_owned_skins)}\n"
         "──────────────────────\n"
-        "👇 <i>Kuşanılan tüm silah ve kaplamalar aşağıda listelenmiştir.</i>"
+        f"{get_text(lang, 'profile_footer')}"
     )
 
 
-def build_loadout_guns_message(loadout: PlayerLoadoutResult) -> str:
+def build_loadout_guns_message(loadout: PlayerLoadoutResult, lang: str = DEFAULT_LANGUAGE) -> str:
     """Kuşanılmış tüm silahları kategorilerine göre listeleyen mesaj metnini hazırlar."""
+    category_map = get_text(lang, "categories")
     lines = [
-        "🎒 <b>KUŞANILAN SİLAHLAR & ENCOUNTER (LOADOUT)</b>",
+        get_text(lang, "loadout_title"),
         "──────────────────────"
     ]
     current_cat = None
     for g in loadout.guns:
         if g.category != current_cat:
             current_cat = g.category
-            cat_title = CATEGORY_TITLES.get(current_cat, "🔫 DİĞER")
+            cat_title = category_map.get(current_cat, "🔫")
             lines.append(f"\n<b>{cat_title}</b>")
 
-        charm_txt = f" <i>(Uğurluk: {g.charm_name})</i>" if g.charm_name else ""
+        charm_txt = get_text(lang, "charm_prefix", charm=g.charm_name) if g.charm_name else ""
         lines.append(f"• <b>{g.weapon_name}:</b> {g.skin_name}{charm_txt}")
 
     lines.append("\n──────────────────────")
-    lines.append("✨ <i>Tüm skin koleksiyonunuz için '📦 Skin Defteri' butonunu kullanabilirsiniz.</i>")
+    lines.append(get_text(lang, "loadout_footer"))
     return "\n".join(lines)
 
 
 def send_daily_store_to_chat(chat_id: int) -> None:
     """Kullanıcının mağazasını çeker ve Telegram sohbetine fotoğraf albümü olarak gönderir."""
+    lang = get_user_lang(chat_id)
     status_msg = None
     try:
         client = get_store_client(chat_id)
         bot.send_chat_action(chat_id, "upload_photo")
-        status_msg = bot.send_message(chat_id, "🔍 <i>Günlük mağaza verileri Riot sunucularından çekiliyor...</i>")
+        status_msg = bot.send_message(chat_id, get_text(lang, "fetching_store"))
         store_result = client.fetch_daily_store()
 
         if not store_result.items:
-            bot.send_message(chat_id, "⚠️ Günlük mağazada listelenecek eşya bulunamadı.")
+            bot.send_message(chat_id, get_text(lang, "no_store_items"))
             return
 
-        caption = build_store_caption(store_result)
+        caption = build_store_caption(store_result, lang)
         media_group = []
 
         for i, item in enumerate(store_result.items):
@@ -306,27 +304,27 @@ def send_daily_store_to_chat(chat_id: int) -> None:
         # Albümün altına hızlı geçiş butonları ekle
         nav_markup = InlineKeyboardMarkup()
         nav_markup.row(
-            InlineKeyboardButton(text="💰 Cüzdan Bakiyesi", callback_data="cb_wallet"),
-            InlineKeyboardButton(text="🎒 Envanter & Profil", callback_data="cb_loadout")
+            InlineKeyboardButton(text=get_text(lang, "btn_wallet"), callback_data="cb_wallet"),
+            InlineKeyboardButton(text=get_text(lang, "btn_loadout"), callback_data="cb_loadout")
         )
         extra_btns = []
         if store_result.accessory_store:
-            extra_btns.append(InlineKeyboardButton(text="🟣 Aksesuar", callback_data="cb_accessory"))
+            extra_btns.append(InlineKeyboardButton(text="🟣", callback_data="cb_accessory"))
         if store_result.night_market:
-            extra_btns.append(InlineKeyboardButton(text="🌙 Gece Pazarı", callback_data="cb_nightmarket"))
+            extra_btns.append(InlineKeyboardButton(text="🌙", callback_data="cb_nightmarket"))
         if extra_btns:
             nav_markup.row(*extra_btns)
 
         bot.send_message(
             chat_id,
-            "💡 <i>Hızlı işlemler için dokunabilirsiniz:</i>",
+            get_text(lang, "quick_actions"),
             reply_markup=nav_markup,
             parse_mode="HTML"
         )
 
     except Exception as e:
         logger.error(f"Mağaza gönderilirken hata oluştu (Chat ID {chat_id}): {e}", exc_info=True)
-        handle_error_with_guidance(chat_id, e, "Mağaza Sorgulama")
+        handle_error_with_guidance(chat_id, e, "Mağaza")
     finally:
         if status_msg:
             try:
@@ -335,76 +333,93 @@ def send_daily_store_to_chat(chat_id: int) -> None:
                 pass
 
 
-@bot.message_handler(commands=["start", "yardim", "help"])
-@bot.message_handler(func=lambda m: bool(m.text and m.text.strip().lower() in [BTN_HELP.lower(), "yardım", "yardim", "help"]))
+# Çok dilli komut eşleme yardımcı fonksiyonu
+def is_command_or_button(message: Message, command_aliases: list[str], button_key: str) -> bool:
+    if not message.text:
+        return False
+    txt = message.text.strip().lower()
+    # /komut kontrolü
+    if txt.startswith("/"):
+        cmd_name = txt[1:].split()[0].split("@")[0].lower()
+        if cmd_name in command_aliases:
+            return True
+    # Tüm dillerdeki buton etiketleri kontrolü
+    for lang_code in SUPPORTED_LANGUAGES.keys():
+        btn_label = get_text(lang_code, button_key).lower()
+        if txt == btn_label:
+            return True
+    return False
+
+
+@bot.message_handler(commands=["start", "yardim", "help", "ayuda", "hilfe"])
+@bot.message_handler(func=lambda m: is_command_or_button(m, ["start", "yardim", "help", "ayuda", "hilfe"], "btn_help"))
 @user_allowed
 def handle_start(message: Message):
     chat_id = message.chat.id
+    lang = get_user_lang(chat_id)
+    setup_chat_commands(chat_id, lang)
     client = get_store_client(chat_id)
     has_account = client.auth_client.has_saved_tokens()
     user_prof = user_db.get_user(chat_id)
 
     status_line = ""
     if has_account and user_prof and user_prof.riot_name:
-        status_line = f"👤 <b>Bağlı Riot Hesabı:</b> <code>{user_prof.riot_name}</code> [{user_prof.shard.upper()}]\n\n"
+        status_line = get_text(lang, "status_linked", name=user_prof.riot_name, shard=user_prof.shard.upper())
     elif not has_account:
-        status_line = "⚠️ <b>Durum:</b> Henüz bir Riot hesabı bağlı değil. (Başlamak için <b>🔑 Giriş / Token</b> butonuna dokunun)\n\n"
+        status_line = get_text(lang, "status_unlinked")
 
     welcome_text = (
-        "👋 <b>Valorant Asistanı'na Hoş Geldiniz!</b>\n\n"
-        f"{status_line}"
-        "Bu bot ile oyuna girmeden Valorant mağazanızı, cüzdanınızı, "
-        "envanterinizi ve Gece Pazarı'nı doğrudan Telegram'dan takip edebilirsiniz.\n\n"
-        "👥 <b>Çoklu Kullanıcı Desteği:</b>\n"
-        "Her kullanıcı kendi Riot hesabını bağlayabilir. Tokenlarınız ve mağazanız tamamen size özeldir; "
-        "farklı kullanıcıların hesapları asla birbirine karışmaz.\n\n"
-        "📱 <b>Hızlı Menü Butonları:</b>\n"
-        "🛒 <b>Günlük Mağaza:</b> Size özel günlük 4 silah skini ve VP fiyatları\n"
-        "🎒 <b>Envanter & Profil:</b> Kuşanılan silahlar, seviye ve oyuncu kartı\n"
-        "💰 <b>Cüzdan Bakiyesi:</b> VP, Radyanit (RP) ve Kingdom Credits (KC)\n"
-        "🟣 <b>Aksesuar Mağazası:</b> KC ile satın alınabilen haftalık aksesuarlar\n"
-        "🌙 <b>Gece Pazarı:</b> Aktif olduğunda indirimli kişisel teklifleriniz\n"
-        "📦 <b>Skin Defteri:</b> Hesabınızdaki tüm silah skinlerinin koleksiyonu\n"
-        "🔑 <b>Giriş / Token:</b> Riot oturumunuzu güvenle bağlama / yenileme\n\n"
-        "⏰ <b>Otomatik Bildirim:</b> Her gece Türkiye saatiyle <b>03:01</b>'de yeni mağazanız otomatik olarak gönderilir."
+        get_text(lang, "welcome_header") +
+        status_line +
+        get_text(lang, "welcome_body")
     )
     bot.send_message(
         chat_id,
         welcome_text,
-        reply_markup=get_main_menu_keyboard(),
+        reply_markup=get_main_menu_keyboard(lang),
+        parse_mode="HTML"
+    )
+
+
+# Dil Değiştirme Komutu & Butonu
+@bot.message_handler(commands=["dil", "language", "idioma", "sprache", "lang"])
+@bot.message_handler(func=lambda m: is_command_or_button(m, ["dil", "language", "idioma", "sprache", "lang"], "btn_lang"))
+@user_allowed
+def handle_language_command(message: Message):
+    chat_id = message.chat.id
+    lang = get_user_lang(chat_id)
+
+    markup = InlineKeyboardMarkup(row_width=2)
+    buttons = [
+        InlineKeyboardButton(text="🇹🇷 Türkçe", callback_data="set_lang_tr"),
+        InlineKeyboardButton(text="🇬🇧 English", callback_data="set_lang_en"),
+        InlineKeyboardButton(text="🇪🇸 Español", callback_data="set_lang_es"),
+        InlineKeyboardButton(text="🇩🇪 Deutsch", callback_data="set_lang_de"),
+    ]
+    markup.add(*buttons)
+
+    bot.send_message(
+        chat_id,
+        get_text(lang, "lang_select_title"),
+        reply_markup=markup,
         parse_mode="HTML"
     )
 
 
 @bot.message_handler(commands=["token", "giris", "login"])
-@bot.message_handler(func=lambda m: bool(m.text and m.text.strip().lower() in [BTN_TOKEN.lower(), "giriş", "giris", "token", "login"]))
+@bot.message_handler(func=lambda m: is_command_or_button(m, ["token", "giris", "login"], "btn_token"))
 @user_allowed
 def handle_token_command(message: Message):
     chat_id = message.chat.id
+    lang = get_user_lang(chat_id)
     client = get_store_client(chat_id)
     auth_url = client.auth_client.get_browser_auth_url()
     markup = InlineKeyboardMarkup()
-    markup.add(InlineKeyboardButton(text="🌐 Riot Giriş Sayfasına Git ↗️", url=auth_url))
+    markup.add(InlineKeyboardButton(text=get_text(lang, "btn_open_auth"), url=auth_url))
 
-    text = (
-        "🔑 <b>RIOT HESAP GİRİŞİ & TOKEN YENİLEME</b>\n"
-        "──────────────────────\n"
-        "Botun mağazanızı görebilmesi için resmi Riot Games oturumuna ihtiyaç vardır. "
-        "Şifrenizi kesinlikle bota yazmazsınız!\n\n"
-        "<b>Adım Adım Nasıl Yapılır?</b>\n"
-        "1️⃣ Aşağıdaki <b>'🌐 Riot Giriş Sayfasına Git'</b> butonuna dokunun.\n"
-        "2️⃣ Açılan resmi Riot sayfasında kullanıcı adı ve şifrenizle giriş yapın (2FA varsa kodu girin).\n"
-        "3️⃣ Giriş yaptıktan sonra sayfa <code>playvalorant.com</code> adresine yönlendirilecektir.\n"
-        "4️⃣ Tarayıcının adres çubuğundaki linkin tamamını kopyalayın (<code>...#access_token=...</code>).\n"
-        "5️⃣ Kopyaladığınız linki <b>doğrudan bu sohbete yapıştırıp mesaj olarak gönderin</b>.\n\n"
-        "🔒 <b>Güvenlik & Gizlilik:</b>\n"
-        "• Şifreniz Riot sunucularında kalır, bota asla gelmez.\n"
-        "• Hesabınız yalnızca sizin Telegram Chat ID'nize özel olarak saklanır.\n"
-        "• Gönderdiğiniz linkteki oturum anahtarı kaydedildikten hemen sonra mesajınız <b>otomatik olarak silinir</b>."
-    )
     bot.send_message(
         chat_id,
-        text,
+        get_text(lang, "token_instructions"),
         reply_markup=markup,
         disable_web_page_preview=True,
         parse_mode="HTML"
@@ -415,52 +430,44 @@ def handle_token_command(message: Message):
 @user_allowed
 def handle_redirect_url_message(message: Message):
     chat_id = message.chat.id
+    lang = get_user_lang(chat_id)
     status_msg = None
     try:
         bot.send_chat_action(chat_id, "typing")
-        status_msg = bot.reply_to(message, "⏳ <i>Giriş bağlantısı doğrulanıyor ve hesabınız bağlanıyor...</i>")
+        status_msg = bot.reply_to(message, get_text(lang, "token_verifying"))
         client = get_store_client(chat_id)
         tokens = client.auth_client.authenticate_with_redirect_url(message.text)
         player_name = client._decode_player_name(tokens.id_token)
         shard = client._get_player_shard(tokens)
 
-        # Veritabanında kullanıcının Riot bilgilerini güncelle
         user_db.update_riot_info(chat_id, player_name, shard)
 
-        # Güvenlik için token linkini sohbetten sil
         try:
             bot.delete_message(chat_id, message.message_id)
         except Exception:
             pass
 
-        success_text = (
-            "✅ <b>Giriş Başarılı! Riot Hesabınız Bağlandı.</b>\n"
-            "──────────────────────\n"
-            f"👤 <b>Oyuncu:</b> <code>{player_name}</code>\n"
-            f"🌍 <b>Sunucu (Shard):</b> <code>{shard.upper()}</code>\n"
-            "──────────────────────\n"
-            "🎉 Artık aşağıdaki menü butonlarından dilediğinizi hemen kullanabilirsiniz!"
-        )
+        success_text = get_text(lang, "token_success", player_name=player_name, shard=shard.upper())
         quick_markup = InlineKeyboardMarkup()
         quick_markup.row(
-            InlineKeyboardButton(text="🛒 Günlük Mağaza", callback_data="cb_store"),
-            InlineKeyboardButton(text="🎒 Envanter & Profil", callback_data="cb_loadout")
+            InlineKeyboardButton(text=get_text(lang, "btn_store"), callback_data="cb_store"),
+            InlineKeyboardButton(text=get_text(lang, "btn_loadout"), callback_data="cb_loadout")
         )
         bot.send_message(
             chat_id,
             success_text,
-            reply_markup=get_main_menu_keyboard(),
+            reply_markup=get_main_menu_keyboard(lang),
             parse_mode="HTML"
         )
         bot.send_message(
             chat_id,
-            "👇 <i>Hemen görüntülemek istediğiniz bölümü seçin:</i>",
+            get_text(lang, "quick_actions"),
             reply_markup=quick_markup,
             parse_mode="HTML"
         )
     except Exception as e:
         logger.error(f"Token güncelleme hatası: {e}", exc_info=True)
-        handle_error_with_guidance(chat_id, e, "Token Güncelleme")
+        handle_error_with_guidance(chat_id, e, "Token")
     finally:
         if status_msg:
             try:
@@ -469,19 +476,20 @@ def handle_redirect_url_message(message: Message):
                 pass
 
 
-@bot.message_handler(commands=["magaza", "store"])
-@bot.message_handler(func=lambda m: bool(m.text and m.text.strip().lower() in [BTN_STORE.lower(), "mağaza", "magaza", "store"]))
+@bot.message_handler(commands=["magaza", "store", "tienda", "shop"])
+@bot.message_handler(func=lambda m: is_command_or_button(m, ["magaza", "store", "tienda", "shop"], "btn_store"))
 @user_allowed
 def handle_store(message: Message):
     if require_linked_account(message.chat.id):
         send_daily_store_to_chat(message.chat.id)
 
 
-@bot.message_handler(commands=["envanter", "loadout", "inventory", "profil"])
-@bot.message_handler(func=lambda m: bool(m.text and m.text.strip().lower() in [BTN_LOADOUT.lower(), "envanter", "profil", "loadout", "inventory"]))
+@bot.message_handler(commands=["envanter", "loadout", "inventory", "profil", "ausruestung"])
+@bot.message_handler(func=lambda m: is_command_or_button(m, ["envanter", "loadout", "inventory", "profil", "ausruestung"], "btn_loadout"))
 @user_allowed
 def handle_loadout(message: Message):
     chat_id = message.chat.id
+    lang = get_user_lang(chat_id)
     if not require_linked_account(chat_id):
         return
 
@@ -489,11 +497,11 @@ def handle_loadout(message: Message):
     try:
         client = get_store_client(chat_id)
         bot.send_chat_action(chat_id, "upload_photo")
-        status_msg = bot.reply_to(message, "🎒 <i>Oyuncu envanteri ve kuşanılan skinler Riot sunucularından çekiliyor...</i>")
+        status_msg = bot.reply_to(message, get_text(lang, "fetching_loadout"))
         loadout = client.fetch_player_loadout()
 
-        profile_caption = build_loadout_profile_caption(loadout)
-        guns_text = build_loadout_guns_message(loadout)
+        profile_caption = build_loadout_profile_caption(loadout, lang)
+        guns_text = build_loadout_guns_message(loadout, lang)
 
         if loadout.player_card_image:
             bot.send_photo(
@@ -507,14 +515,14 @@ def handle_loadout(message: Message):
 
         nav_markup = InlineKeyboardMarkup()
         nav_markup.row(
-            InlineKeyboardButton(text="🛒 Günlük Mağaza", callback_data="cb_store"),
-            InlineKeyboardButton(text="📦 Tüm Skin Koleksiyonu", callback_data="cb_skins")
+            InlineKeyboardButton(text=get_text(lang, "btn_store"), callback_data="cb_store"),
+            InlineKeyboardButton(text=get_text(lang, "btn_view_skins"), callback_data="cb_skins")
         )
         bot.send_message(chat_id, guns_text, reply_markup=nav_markup, parse_mode="HTML")
 
     except Exception as e:
         logger.error(f"Envanter çekilirken hata oluştu: {e}", exc_info=True)
-        handle_error_with_guidance(chat_id, e, "Envanter Görüntüleme")
+        handle_error_with_guidance(chat_id, e, "Envanter")
     finally:
         if status_msg:
             try:
@@ -523,11 +531,12 @@ def handle_loadout(message: Message):
                 pass
 
 
-@bot.message_handler(commands=["skindefteri", "skins", "sahipolunanlar"])
-@bot.message_handler(func=lambda m: bool(m.text and m.text.strip().lower() in [BTN_SKINS.lower(), "skin defteri", "skindefteri", "skinler", "skins"]))
+@bot.message_handler(commands=["skindefteri", "skins", "collection", "coleccion", "sammlung"])
+@bot.message_handler(func=lambda m: is_command_or_button(m, ["skindefteri", "skins", "collection", "coleccion", "sammlung"], "btn_skins"))
 @user_allowed
 def handle_owned_skins(message: Message):
     chat_id = message.chat.id
+    lang = get_user_lang(chat_id)
     if not require_linked_account(chat_id):
         return
 
@@ -535,36 +544,35 @@ def handle_owned_skins(message: Message):
     try:
         client = get_store_client(chat_id)
         bot.send_chat_action(chat_id, "typing")
-        status_msg = bot.reply_to(message, "📦 <i>Sahip olduğunuz tüm silah skinleri taranıyor...</i>")
+        status_msg = bot.reply_to(message, get_text(lang, "fetching_skins"))
         owned_dict = client.fetch_owned_skins()
 
         total_count = sum(len(skins) for skins in owned_dict.values())
         if total_count == 0:
-            bot.reply_to(message, "⚠️ Hesabınızda kayıtlı silah skini bulunamadı.")
+            bot.reply_to(message, get_text(lang, "no_skins"))
             return
 
         lines = [
-            f"📦 <b>SAHİP OLUNAN TÜM SKİNLER</b> (Toplam: <b>{total_count} Adet</b>)",
+            get_text(lang, "skins_header", count=total_count),
             "──────────────────────"
         ]
 
         for w_name in sorted(owned_dict.keys()):
             skins = owned_dict[w_name]
-            lines.append(f"\n🔫 <b>{w_name}</b> ({len(skins)} Adet):")
+            lines.append(f"\n🔫 <b>{w_name}</b> ({len(skins)}):")
             for s in skins:
                 lines.append(f"  • {s}")
 
         lines.append("\n──────────────────────")
-        lines.append("✨ <i>Kuşanılan skinleri görmek için aşağıdaki butona dokunabilirsiniz.</i>")
+        lines.append(get_text(lang, "skins_footer"))
 
         nav_markup = InlineKeyboardMarkup()
         nav_markup.row(
-            InlineKeyboardButton(text="🎒 Kuşanılan Envanter", callback_data="cb_loadout"),
-            InlineKeyboardButton(text="🛒 Günlük Mağaza", callback_data="cb_store")
+            InlineKeyboardButton(text=get_text(lang, "btn_view_loadout"), callback_data="cb_loadout"),
+            InlineKeyboardButton(text=get_text(lang, "btn_store"), callback_data="cb_store")
         )
 
         full_text = "\n".join(lines)
-
         if len(full_text) <= 4000:
             bot.send_message(chat_id, full_text, reply_markup=nav_markup, parse_mode="HTML")
         else:
@@ -579,8 +587,8 @@ def handle_owned_skins(message: Message):
                 bot.send_message(chat_id, chunk, reply_markup=nav_markup, parse_mode="HTML")
 
     except Exception as e:
-        logger.error(f"Sahip olunan skinler çekilirken hata oluştu: {e}", exc_info=True)
-        handle_error_with_guidance(chat_id, e, "Skin Defteri Görüntüleme")
+        logger.error(f"Sahip olunan skinler çekilirken hata: {e}", exc_info=True)
+        handle_error_with_guidance(chat_id, e, "Skin Defteri")
     finally:
         if status_msg:
             try:
@@ -589,11 +597,12 @@ def handle_owned_skins(message: Message):
                 pass
 
 
-@bot.message_handler(commands=["cuzdan", "wallet", "bakiye"])
-@bot.message_handler(func=lambda m: bool(m.text and m.text.strip().lower() in [BTN_WALLET.lower(), "cüzdan", "cuzdan", "bakiye", "wallet"]))
+@bot.message_handler(commands=["cuzdan", "wallet", "billetera", "guthaben"])
+@bot.message_handler(func=lambda m: is_command_or_button(m, ["cuzdan", "wallet", "billetera", "guthaben"], "btn_wallet"))
 @user_allowed
 def handle_wallet(message: Message):
     chat_id = message.chat.id
+    lang = get_user_lang(chat_id)
     if not require_linked_account(chat_id):
         return
 
@@ -603,31 +612,33 @@ def handle_wallet(message: Message):
         tokens = client.auth_client.authenticate()
         shard = client._get_player_shard(tokens)
         wallet = client.fetch_wallet(tokens, shard)
+
         text = (
-            "💰 <b>VALORANT CÜZDAN BİLGİNİZ</b>\n"
+            f"{get_text(lang, 'wallet_title')}\n"
             "──────────────────────\n"
             f"🪙 <b>Valorant Points (VP):</b> <code>{wallet.vp:,} VP</code>\n"
-            f"💠 <b>Radyanit Puanı (RP):</b> <code>{wallet.radianite:,} RP</code>\n"
+            f"💠 <b>Radianite (RP):</b> <code>{wallet.radianite:,} RP</code>\n"
             f"🟣 <b>Kingdom Credits (KC):</b> <code>{wallet.kingdom_credits:,} / 10,000 KC</code>\n"
             "──────────────────────\n"
-            f"🌍 <b>Sunucu (Shard):</b> <code>{shard.upper()}</code>"
+            f"{get_text(lang, 'server_shard')} <code>{shard.upper()}</code>"
         )
         markup = InlineKeyboardMarkup()
         markup.row(
-            InlineKeyboardButton(text="🛒 Günlük Mağaza", callback_data="cb_store"),
-            InlineKeyboardButton(text="🎒 Envanter & Profil", callback_data="cb_loadout")
+            InlineKeyboardButton(text=get_text(lang, "btn_store"), callback_data="cb_store"),
+            InlineKeyboardButton(text=get_text(lang, "btn_loadout"), callback_data="cb_loadout")
         )
         bot.send_message(chat_id, text, reply_markup=markup, parse_mode="HTML")
     except Exception as e:
         logger.error(f"Cüzdan çekilirken hata: {e}", exc_info=True)
-        handle_error_with_guidance(chat_id, e, "Cüzdan Sorgulama")
+        handle_error_with_guidance(chat_id, e, "Cüzdan")
 
 
-@bot.message_handler(commands=["gecepazari", "nightmarket"])
-@bot.message_handler(func=lambda m: bool(m.text and m.text.strip().lower() in [BTN_NIGHTMARKET.lower(), "gece pazarı", "gecepazari", "nightmarket"]))
+@bot.message_handler(commands=["gecepazari", "nightmarket", "mercadonocturno", "nachtmarkt"])
+@bot.message_handler(func=lambda m: is_command_or_button(m, ["gecepazari", "nightmarket", "mercadonocturno", "nachtmarkt"], "btn_nightmarket"))
 @user_allowed
 def handle_night_market(message: Message):
     chat_id = message.chat.id
+    lang = get_user_lang(chat_id)
     if not require_linked_account(chat_id):
         return
 
@@ -635,30 +646,23 @@ def handle_night_market(message: Message):
     try:
         client = get_store_client(chat_id)
         bot.send_chat_action(chat_id, "upload_photo")
-        status_msg = bot.send_message(chat_id, "🌙 <i>Gece Pazarı kontrol ediliyor...</i>")
+        status_msg = bot.send_message(chat_id, get_text(lang, "fetching_nightmarket"))
         res = client.fetch_daily_store()
         if not res.night_market:
-            text = (
-                "🌙 <b>VALORANT GECE PAZARI</b>\n"
-                "──────────────────────\n"
-                "ℹ️ <b>Gece Pazarı şu anda aktif değil.</b>\n\n"
-                "Riot Games belirli dönemlerde Gece Pazarı etkinliği başlatır. "
-                "Etkinlik başladığında indirimli silah teklifleriniz burada görüntülenecektir."
-            )
             markup = InlineKeyboardMarkup()
-            markup.add(InlineKeyboardButton(text="🛒 Günlük Mağazayı Gör", callback_data="cb_store"))
-            bot.send_message(chat_id, text, reply_markup=markup, parse_mode="HTML")
+            markup.add(InlineKeyboardButton(text=get_text(lang, "btn_store"), callback_data="cb_store"))
+            bot.send_message(chat_id, get_text(lang, "nightmarket_inactive"), reply_markup=markup, parse_mode="HTML")
             return
 
         lines = [
-            "🌙 <b>VALORANT GECE PAZARINIZ</b>",
+            get_text(lang, "nightmarket_title"),
             "──────────────────────"
         ]
         media_group = []
         for i, item in enumerate(res.night_market):
             lines.append(
                 f"• <b>{item.name}</b>\n"
-                f"  <s>{item.original_price:,} VP</s> ➡️ <b>{item.discounted_price:,} VP</b> (%{item.discount_percent} İndirim)"
+                f"  <s>{item.original_price:,} VP</s> ➡️ <b>{item.discounted_price:,} VP</b> (%{item.discount_percent})"
             )
             caption = "\n".join(lines) if i == 0 else ""
             icon = item.icon_url or "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/0/largeicon.png"
@@ -667,7 +671,7 @@ def handle_night_market(message: Message):
         bot.send_media_group(chat_id, media=media_group)
     except Exception as e:
         logger.error(f"Gece Pazarı çekilirken hata: {e}", exc_info=True)
-        handle_error_with_guidance(chat_id, e, "Gece Pazarı Sorgulama")
+        handle_error_with_guidance(chat_id, e, "Gece Pazarı")
     finally:
         if status_msg:
             try:
@@ -676,11 +680,12 @@ def handle_night_market(message: Message):
                 pass
 
 
-@bot.message_handler(commands=["aksesuar", "accessory"])
-@bot.message_handler(func=lambda m: bool(m.text and m.text.strip().lower() in [BTN_ACCESSORY.lower(), "aksesuar", "accessory"]))
+@bot.message_handler(commands=["aksesuar", "accessory", "accesorios", "zubehoer"])
+@bot.message_handler(func=lambda m: is_command_or_button(m, ["aksesuar", "accessory", "accesorios", "zubehoer"], "btn_accessory"))
 @user_allowed
 def handle_accessory(message: Message):
     chat_id = message.chat.id
+    lang = get_user_lang(chat_id)
     if not require_linked_account(chat_id):
         return
 
@@ -688,22 +693,17 @@ def handle_accessory(message: Message):
     try:
         client = get_store_client(chat_id)
         bot.send_chat_action(chat_id, "upload_photo")
-        status_msg = bot.send_message(chat_id, "🟣 <i>Aksesuar Mağazası (Kingdom Credits) kontrol ediliyor...</i>")
+        status_msg = bot.send_message(chat_id, get_text(lang, "fetching_accessory"))
         res = client.fetch_daily_store()
         if not res.accessory_store:
-            text = (
-                "🟣 <b>VALORANT AKSESUAR MAĞAZASI</b>\n"
-                "──────────────────────\n"
-                "ℹ️ Aksesuar Mağazasında şu anda listelenecek teklif bulunamadı."
-            )
             markup = InlineKeyboardMarkup()
-            markup.add(InlineKeyboardButton(text="🛒 Günlük Mağazayı Gör", callback_data="cb_store"))
-            bot.send_message(chat_id, text, reply_markup=markup, parse_mode="HTML")
+            markup.add(InlineKeyboardButton(text=get_text(lang, "btn_store"), callback_data="cb_store"))
+            bot.send_message(chat_id, get_text(lang, "accessory_inactive"), reply_markup=markup, parse_mode="HTML")
             return
 
         lines = [
-            "🟣 <b>VALORANT AKSESUAR MAĞAZANIZ</b>",
-            f"⏱ <b>Kalan Süre:</b> {format_remaining_time(res.accessory_remaining_seconds)}",
+            get_text(lang, "accessory_title"),
+            f"{get_text(lang, 'remaining_time')} {format_remaining_time(res.accessory_remaining_seconds, lang)}",
             "──────────────────────"
         ]
         media_group = []
@@ -718,7 +718,7 @@ def handle_accessory(message: Message):
         bot.send_media_group(chat_id, media=media_group)
     except Exception as e:
         logger.error(f"Aksesuar mağazası çekilirken hata: {e}", exc_info=True)
-        handle_error_with_guidance(chat_id, e, "Aksesuar Mağazası Sorgulama")
+        handle_error_with_guidance(chat_id, e, "Aksesuar")
     finally:
         if status_msg:
             try:
@@ -727,39 +727,34 @@ def handle_accessory(message: Message):
                 pass
 
 
-@bot.message_handler(commands=["bildirim", "notify"])
+@bot.message_handler(commands=["bildirim", "notify", "notificaciones", "benachrichtigung"])
 @user_allowed
 def handle_toggle_notify(message: Message):
     chat_id = message.chat.id
+    lang = get_user_lang(chat_id)
     new_state = user_db.toggle_daily_notify(chat_id)
-    status_text = "🟢 <b>AÇIK</b>" if new_state else "🔴 <b>KAPALI</b>"
-    text = (
-        f"🔔 <b>Gece 03:01 Günlük Mağaza Bildirimi:</b> {status_text}\n"
-        "──────────────────────\n"
-    )
-    if new_state:
-        text += "Her gece saat 03:01'de güncellenen mağazanız otomatik olarak bu sohbete gönderilecektir."
-    else:
-        text += "Otomatik gece bildirimi kapatıldı. İstediğiniz zaman butonlara basarak mağazanızı görebilirsiniz."
+    status_label = get_text(lang, "notify_on" if new_state else "notify_off")
+    desc = get_text(lang, "notify_on_desc" if new_state else "notify_off_desc")
 
+    text = get_text(lang, "notify_title", status=status_label) + desc
     bot.send_message(chat_id, text, parse_mode="HTML")
 
 
-@bot.message_handler(commands=["cikis", "logout"])
+@bot.message_handler(commands=["cikis", "logout", "salir", "abmelden"])
 @user_allowed
 def handle_logout(message: Message):
     chat_id = message.chat.id
+    lang = get_user_lang(chat_id)
     client = get_store_client(chat_id)
     client.auth_client.clear_session()
     user_db.unlink_riot(chat_id)
 
-    text = (
-        "🚪 <b>Riot Oturumu Kapatıldı!</b>\n"
-        "──────────────────────\n"
-        "Hesabınızın bağlantısı kaldırıldı ve kayıtlı oturum tokenlarınız sunucudan güvenle silindi.\n\n"
-        "Dilediğiniz zaman <b>🔑 Giriş / Token</b> butonuna dokunarak yeni bir hesap bağlayabilirsiniz."
+    bot.send_message(
+        chat_id,
+        get_text(lang, "logout_msg"),
+        reply_markup=get_main_menu_keyboard(lang),
+        parse_mode="HTML"
     )
-    bot.send_message(chat_id, text, reply_markup=get_main_menu_keyboard(), parse_mode="HTML")
 
 
 @bot.message_handler(commands=["kullanicilar", "users", "admin"])
@@ -779,46 +774,50 @@ def handle_admin_users(message: Message):
         uname = f"@{u.username}" if u.username else (u.first_name or "İsimsiz")
         riot = u.riot_name or "<i>Hesap Bağlı Değil</i>"
         notify = "🔔 Açık" if u.daily_notify else "🔕 Kapalı"
-        lines.append(f"{idx}. {uname} (ID: <code>{u.chat_id}</code>)\n   🎮 {riot} [{u.shard.upper()}] | {notify}")
+        flag = SUPPORTED_LANGUAGES.get(u.language, {}).get("flag", "🌐")
+        lines.append(f"{idx}. {uname} (ID: <code>{u.chat_id}</code>)\n   🎮 {riot} [{u.shard.upper()}] | {flag} | {notify}")
 
     bot.send_message(chat_id, "\n".join(lines), parse_mode="HTML")
 
 
-@bot.message_handler(commands=["durum", "status"])
-@bot.message_handler(func=lambda m: bool(m.text and m.text.strip().lower() in [BTN_STATUS.lower(), "durum", "status"]))
+@bot.message_handler(commands=["durum", "status", "estado"])
+@bot.message_handler(func=lambda m: is_command_or_button(m, ["durum", "status", "estado"], "btn_status"))
 @user_allowed
 def handle_status(message: Message):
     chat_id = message.chat.id
+    lang = get_user_lang(chat_id)
     user_prof = user_db.get_user(chat_id)
-    riot_info = user_prof.riot_name if (user_prof and user_prof.riot_name) else "Bağlı Değil"
+    riot_info = user_prof.riot_name if (user_prof and user_prof.riot_name) else "—"
     notify_info = "Açık (03:01)" if (user_prof and user_prof.daily_notify) else "Kapalı"
 
     text = (
-        "⚙️ <b>BOT & SERVİS ÇALIŞMA DURUMU</b>\n"
+        f"{get_text(lang, 'status_title')}\n"
         "──────────────────────\n"
-        "🟢 <b>Durum:</b> Aktif ve Çalışıyor\n"
-        f"👤 <b>Hesabınız:</b> <code>{riot_info}</code>\n"
-        f"🔔 <b>Günlük Bildirim:</b> <code>{notify_info}</code>\n"
-        f"👥 <b>Çoklu Kullanıcı:</b> <code>{'Aktif (Açık)' if config.ALLOW_ALL_USERS else 'Özel Mod'}</code>\n"
-        "⏰ <b>Zamanlayıcı (Cron):</b> Her gün <code>03:01</code> (Europe/Istanbul)\n"
+        f"{get_text(lang, 'status_active')}\n"
+        f"{get_text(lang, 'status_account')} <code>{riot_info}</code>\n"
+        f"{get_text(lang, 'status_notify')} <code>{notify_info}</code>\n"
+        f"{get_text(lang, 'status_multi')} <code>{'Aktif' if config.ALLOW_ALL_USERS else 'Özel'}</code>\n"
+        f"{get_text(lang, 'status_scheduler')}\n"
         "──────────────────────\n"
-        "✨ <i>Bot 7/24 aralıksız olarak çalışmaya devam etmektedir.</i>"
+        f"{get_text(lang, 'status_footer')}"
     )
     markup = InlineKeyboardMarkup()
     markup.row(
-        InlineKeyboardButton(text="🛒 Mağaza", callback_data="cb_store"),
-        InlineKeyboardButton(text="💰 Cüzdan", callback_data="cb_wallet"),
-        InlineKeyboardButton(text="🎒 Envanter", callback_data="cb_loadout")
+        InlineKeyboardButton(text=get_text(lang, "btn_store"), callback_data="cb_store"),
+        InlineKeyboardButton(text=get_text(lang, "btn_wallet"), callback_data="cb_wallet"),
+        InlineKeyboardButton(text=get_text(lang, "btn_loadout"), callback_data="cb_loadout")
     )
     bot.send_message(chat_id, text, reply_markup=markup, parse_mode="HTML")
 
 
 @bot.callback_query_handler(func=lambda call: True)
 def handle_callback_query(call: CallbackQuery):
-    """Mesaj altındaki hızlı işlem butonlarına tıklandığında ilgili fonksiyonu çalıştırır."""
+    """Inline buton tıklamalarını yönetir."""
     chat_id = call.message.chat.id
+    lang = get_user_lang(chat_id)
+
     if not config.ALLOW_ALL_USERS and chat_id != config.ADMIN_CHAT_ID:
-        bot.answer_callback_query(call.id, "⚠️ Bu butonu kullanma yetkiniz bulunmamaktadır.", show_alert=True)
+        bot.answer_callback_query(call.id, get_text(lang, "unauthorized_btn"), show_alert=True)
         return
 
     if call.from_user and not call.from_user.is_bot:
@@ -834,6 +833,26 @@ def handle_callback_query(call: CallbackQuery):
         pass
 
     data = call.data
+
+    # Dil seçimi callback'leri
+    if data.startswith("set_lang_"):
+        new_lang = data.replace("set_lang_", "")
+        if new_lang in SUPPORTED_LANGUAGES:
+            user_db.set_user_language(chat_id, new_lang)
+            setup_chat_commands(chat_id, new_lang)
+            # Dil değişince istemci önbelleğini sıfırla
+            for k in list(_store_clients.keys()):
+                if k[0] == chat_id:
+                    del _store_clients[k]
+
+            bot.send_message(
+                chat_id,
+                get_text(new_lang, "lang_changed"),
+                reply_markup=get_main_menu_keyboard(new_lang),
+                parse_mode="HTML"
+            )
+        return
+
     if data == "cb_store":
         if require_linked_account(chat_id):
             send_daily_store_to_chat(chat_id)
@@ -859,14 +878,12 @@ def handle_callback_query(call: CallbackQuery):
 @user_allowed
 def handle_fallback(message: Message):
     """Tanımlanamayan mesajlarda kullanıcıya ana menüyü gösterir."""
-    text = (
-        "👋 <b>Valorant Asistanı</b>\n\n"
-        "Aşağıdaki menü butonlarına dokunarak dilediğiniz işlemi kolayca gerçekleştirebilirsiniz."
-    )
+    chat_id = message.chat.id
+    lang = get_user_lang(chat_id)
     bot.send_message(
-        message.chat.id,
-        text,
-        reply_markup=get_main_menu_keyboard(),
+        chat_id,
+        get_text(lang, "fallback_msg"),
+        reply_markup=get_main_menu_keyboard(lang),
         parse_mode="HTML"
     )
 
@@ -908,15 +925,15 @@ def start_scheduler():
 if __name__ == "__main__":
     logger.info("Valorant Store Bot başlatılıyor...")
 
-    # Telegram komut menüsünü kaydet
-    setup_bot_commands()
+    # Varsayılan komut menüsünü kaydet
+    setup_default_bot_commands()
 
     # Zamanlayıcıyı başlat
     scheduler = start_scheduler()
 
     # Telegram bot polling döngüsü
     try:
-        logger.info("Bot dinlemede... (Çoklu kullanıcı polling aktif)")
+        logger.info("Bot dinlemede... (Çoklu dil ve kullanıcı polling aktif)")
         bot.infinity_polling(timeout=25, long_polling_timeout=15)
     except (KeyboardInterrupt, SystemExit):
         logger.info("Bot durduruluyor...")

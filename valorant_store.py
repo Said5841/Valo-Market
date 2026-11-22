@@ -115,10 +115,15 @@ CATEGORY_ORDER = {
 
 
 class ValorantStoreClient:
-    # Tüm kullanıcı oturumları için ortak valorant-api.com silah ve skin önbelleği
-    _shared_weapons_cache: Optional[Dict[str, Any]] = None
+    # Dil bazlı valorant-api.com silah ve skin önbelleği: { "tr-TR": {...}, "en-US": {...} }
+    _shared_weapons_caches: Dict[str, Dict[str, Any]] = {}
 
-    def __init__(self, auth_client: Optional[RiotAuthClient] = None, user_id: Optional[int | str] = None):
+    def __init__(
+        self,
+        auth_client: Optional[RiotAuthClient] = None,
+        user_id: Optional[int | str] = None,
+        language: str = "tr-TR"
+    ):
         if auth_client:
             self.auth_client = auth_client
         elif user_id is not None:
@@ -126,6 +131,7 @@ class ValorantStoreClient:
         else:
             self.auth_client = RiotAuthClient()
 
+        self.language = language
         self.session = requests.Session(impersonate="chrome120")
 
 
@@ -167,7 +173,7 @@ class ValorantStoreClient:
 
     def _get_skin_details(self, skin_level_uuid: str) -> tuple[str, str]:
         """valorant-api.com üzerinden skin adını ve görsel linkini çeker."""
-        url = f"{config.VALORANT_API_ITEM_URL}/{skin_level_uuid}?language={config.STORE_LANGUAGE}"
+        url = f"{config.VALORANT_API_ITEM_URL}/{skin_level_uuid}?language={self.language}"
         try:
             resp = self.session.get(url, timeout=10)
             if resp.status_code == 200:
@@ -182,7 +188,7 @@ class ValorantStoreClient:
 
     def _get_bundle_details(self, bundle_uuid: str) -> tuple[str, str]:
         """valorant-api.com üzerinden koleksiyon paketi adını ve görselini çeker."""
-        url = f"{config.VALORANT_API_BUNDLE_URL}/{bundle_uuid}?language={config.STORE_LANGUAGE}"
+        url = f"{config.VALORANT_API_BUNDLE_URL}/{bundle_uuid}?language={self.language}"
         try:
             resp = self.session.get(url, timeout=10)
             if resp.status_code == 200:
@@ -205,7 +211,7 @@ class ValorantStoreClient:
         }
         
         fallback_type, api_path = type_names.get(item_type_id, ("Aksesuar", "playercards"))
-        url = f"https://valorant-api.com/v1/{api_path}/{item_id}?language={config.STORE_LANGUAGE}"
+        url = f"https://valorant-api.com/v1/{api_path}/{item_id}?language={self.language}"
         try:
             resp = self.session.get(url, timeout=10)
             if resp.status_code == 200:
@@ -219,12 +225,12 @@ class ValorantStoreClient:
         return fallback_type, "Aksesuar Eşyası", ""
 
     def _get_weapons_data(self) -> Dict[str, Any]:
-        """valorant-api.com üzerinden tüm silah, skin ve chroma verilerini tek seferde önbelleğe alır."""
-        if ValorantStoreClient._shared_weapons_cache is not None:
-            return ValorantStoreClient._shared_weapons_cache
+        """valorant-api.com üzerinden tüm silah, skin ve chroma verilerini dil bazlı önbelleğe alır."""
+        if self.language in ValorantStoreClient._shared_weapons_caches:
+            return ValorantStoreClient._shared_weapons_caches[self.language]
 
         try:
-            url = f"{config.VALORANT_API_WEAPONS_URL}?language={config.STORE_LANGUAGE}"
+            url = f"{config.VALORANT_API_WEAPONS_URL}?language={self.language}"
             resp = self.session.get(url, timeout=12)
             if resp.status_code == 200:
                 weapons_list = resp.json().get("data", [])
@@ -252,14 +258,13 @@ class ValorantStoreClient:
                                 "skin": chr.get("displayName", w_name),
                                 "icon": chr.get("fullRender") or chr.get("displayIcon")
                             }
-                ValorantStoreClient._shared_weapons_cache = {
+                ValorantStoreClient._shared_weapons_caches[self.language] = {
                     "weapon_map": weapon_map,
                     "skin_map": skin_map
                 }
-                return ValorantStoreClient._shared_weapons_cache
+                return ValorantStoreClient._shared_weapons_caches[self.language]
         except Exception as e:
-            logger.warning(f"Silah verisi önbelleği alınamadı: {e}")
-
+            logger.warning(f"Silah verisi önbelleği alınamadı ({self.language}): {e}")
 
         return {"weapon_map": {}, "skin_map": {}}
 
@@ -287,7 +292,7 @@ class ValorantStoreClient:
         if not card_uuid:
             return ("Standart Kart", default_art)
         try:
-            url = f"{config.VALORANT_API_PLAYERCARD_URL}/{card_uuid}?language={config.STORE_LANGUAGE}"
+            url = f"{config.VALORANT_API_PLAYERCARD_URL}/{card_uuid}?language={self.language}"
             resp = self.session.get(url, timeout=8)
             if resp.status_code == 200:
                 data = resp.json().get("data", {})
@@ -304,7 +309,7 @@ class ValorantStoreClient:
         if not title_uuid:
             return ""
         try:
-            url = f"{config.VALORANT_API_PLAYERTITLE_URL}/{title_uuid}?language={config.STORE_LANGUAGE}"
+            url = f"{config.VALORANT_API_PLAYERTITLE_URL}/{title_uuid}?language={self.language}"
             resp = self.session.get(url, timeout=8)
             if resp.status_code == 200:
                 return resp.json().get("data", {}).get("titleText", "")
@@ -317,7 +322,7 @@ class ValorantStoreClient:
         if not buddy_level_uuid:
             return None
         try:
-            url = f"{config.VALORANT_API_BUDDY_URL}/{buddy_level_uuid}?language={config.STORE_LANGUAGE}"
+            url = f"{config.VALORANT_API_BUDDY_URL}/{buddy_level_uuid}?language={self.language}"
             resp = self.session.get(url, timeout=5)
             if resp.status_code == 200:
                 return resp.json().get("data", {}).get("displayName")
