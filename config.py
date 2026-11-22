@@ -76,10 +76,6 @@ KC_CURRENCY_ID = "85ca954a-41f2-ce94-9b45-8ca3dd39a00d"          # Kingdom Credi
 def validate_config() -> None:
     """Temel konfigürasyon değişkenlerinin eksiksiz olduğunu doğrular."""
     missing = []
-    if not RIOT_USERNAME:
-        missing.append("RIOT_USERNAME")
-    if not RIOT_PASSWORD:
-        missing.append("RIOT_PASSWORD")
     if not TELEGRAM_BOT_TOKEN:
         missing.append("TELEGRAM_BOT_TOKEN")
     if not AUTHORIZED_CHAT_ID:

@@ -27,6 +27,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 
 import config
+from riot_auth import RiotAuthError
 from user_manager import UserManager, UserProfile
 from valorant_store import (
     ValorantStoreClient,
@@ -122,10 +123,13 @@ def user_allowed(func):
             )
             return
 
-        # Kullanıcıyı veritabanında kaydet veya güncelle
-        username = message.from_user.username if message.from_user else None
-        first_name = message.from_user.first_name if message.from_user else None
-        user_db.register_or_update_user(chat_id, username, first_name)
+        # Kullanıcıyı veritabanında kaydet veya güncelle (inline callback'lerde message.from_user bottur, onu ezme)
+        if message.from_user and not message.from_user.is_bot:
+            user_db.register_or_update_user(
+                chat_id,
+                message.from_user.username,
+                message.from_user.first_name
+            )
 
         return func(message, *args, **kwargs)
     return wrapper
@@ -166,7 +170,7 @@ def format_remaining_time(seconds: int) -> str:
 def handle_error_with_guidance(chat_id: int, error: Exception, context_name: str = "İşlem") -> None:
     """Hataları analiz eder; token süresi bitmişse tek tıkla yenileme butonu gösterir."""
     err_str = str(error)
-    is_auth_error = any(
+    is_auth_error = isinstance(error, RiotAuthError) or any(
         kw in err_str.lower()
         for kw in ["token", "401", "unauthorized", "oturum", "expired", "forbidden", "cookie"]
     )
@@ -816,6 +820,13 @@ def handle_callback_query(call: CallbackQuery):
     if not config.ALLOW_ALL_USERS and chat_id != config.ADMIN_CHAT_ID:
         bot.answer_callback_query(call.id, "⚠️ Bu butonu kullanma yetkiniz bulunmamaktadır.", show_alert=True)
         return
+
+    if call.from_user and not call.from_user.is_bot:
+        user_db.register_or_update_user(
+            chat_id,
+            call.from_user.username,
+            call.from_user.first_name
+        )
 
     try:
         bot.answer_callback_query(call.id)

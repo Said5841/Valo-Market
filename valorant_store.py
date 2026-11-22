@@ -8,7 +8,7 @@ import base64
 import json
 import logging
 from dataclasses import dataclass
-from typing import List, Optional, Dict, Tuple
+from typing import List, Optional, Dict, Tuple, Any
 from curl_cffi import requests
 
 import config
@@ -347,7 +347,12 @@ class ValorantStoreClient:
             logger.debug(f"Sahip olunan skinler alınamadı: {e}")
         return 0
 
-    def fetch_wallet(self, tokens: Optional[RiotTokens] = None, shard: Optional[str] = None) -> WalletInfo:
+    def fetch_wallet(
+        self,
+        tokens: Optional[RiotTokens] = None,
+        shard: Optional[str] = None,
+        retry_on_auth_fail: bool = True
+    ) -> WalletInfo:
         """Kullanıcının cüzdan bakiyesini (VP, RP, KC) çeker."""
         if tokens is None:
             tokens = self.auth_client.authenticate()
@@ -363,6 +368,16 @@ class ValorantStoreClient:
         }
         wallet_url = f"https://pd.{shard}.a.pvp.net/store/v1/wallet/{tokens.puuid}"
         resp = self.session.get(wallet_url, headers=headers, timeout=10)
+
+        if resp.status_code in (401, 403) and retry_on_auth_fail:
+            logger.warning("Cüzdan isteği yetki hatası (401/403) aldı. Oturum yenileniyor...")
+            if self.auth_client.tokens_path.exists():
+                try:
+                    self.auth_client.tokens_path.unlink()
+                except Exception:
+                    pass
+            return self.fetch_wallet(tokens=None, shard=shard, retry_on_auth_fail=False)
+
         if resp.status_code == 200:
             balances = resp.json().get("Balances", {})
             return WalletInfo(

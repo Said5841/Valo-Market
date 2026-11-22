@@ -100,15 +100,33 @@ class RiotAuthClient:
             except Exception:
                 pass
 
+    def _extract_exp_from_jwt(self, jwt_token: str) -> Optional[float]:
+        """JWT payload içindeki 'exp' (son kullanma zamanı) değerini okur."""
+        if not jwt_token or "." not in jwt_token:
+            return None
+        try:
+            parts = jwt_token.split(".")
+            if len(parts) >= 2:
+                payload_b64 = parts[1] + "=" * (-len(parts[1]) % 4)
+                data = json.loads(base64.b64decode(payload_b64).decode("utf-8"))
+                exp = data.get("exp")
+                if isinstance(exp, (int, float)):
+                    return float(exp)
+        except Exception:
+            pass
+        return None
+
     def _save_tokens(self, tokens: RiotTokens, expires_in: int = 3600) -> None:
         """Geçerli tokenları ve son kullanma tarihini 'tokens.json' dosyasına kaydeder."""
         try:
+            jwt_exp = self._extract_exp_from_jwt(tokens.access_token)
+            expires_at = jwt_exp if jwt_exp else (time.time() + expires_in)
             data = {
                 "access_token": tokens.access_token,
                 "id_token": tokens.id_token,
                 "entitlements_token": tokens.entitlements_token,
                 "puuid": tokens.puuid,
-                "expires_at": time.time() + expires_in
+                "expires_at": expires_at
             }
             self.tokens_path.parent.mkdir(parents=True, exist_ok=True)
             with open(self.tokens_path, "w", encoding="utf-8") as f:
@@ -447,8 +465,14 @@ class RiotAuthClient:
         # 1. Adım: Kayıtlı çerezlerle sessiz oturum denemesi
         tokens = self._authorize_via_cookies()
 
-        # 2. Adım: Çerez yoksa veya geçersizse kullanıcı adı/şifre
+        # 2. Adım: Çerez yoksa veya geçersizse
         if not tokens:
+            # Çoklu kullanıcı / Telegram bot modunda (user_id varsa) başka kullanıcının oturumu için
+            # .env içindeki admin kullanıcı adı/şifresiyle giriş denenmemelidir.
+            if self.user_id is not None or not sys.stdin.isatty():
+                raise RiotAuthError(
+                    "Riot oturumunuzun süresi doldu. Lütfen yeniden giriş yapın."
+                )
             tokens = self._authorize_via_credentials()
 
         access_token, id_token = tokens
