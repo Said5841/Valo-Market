@@ -1,89 +1,98 @@
 # 🎯 Valorant Günlük Mağaza Telegram Botu
 
-Bilgisayarda Valorant istemcisinin açık olmasına gerek kalmadan, Riot Sign-On (RSO) web kimlik doğrulama akışını taklit eden ve Telegram üzerinden günlük mağazanızı görsel albüm olarak ileten kişisel otomasyon botu.
+Bilgisayarda Valorant istemcisinin açık olmasına gerek kalmadan, Riot Sign-On (RSO) kimlik doğrulama akışını kullanan ve Telegram üzerinden günlük mağazanızı, cüzdanınızı ve envanterinizi ileten **çoklu kullanıcı (multi-user)** destekli otomasyon botu.
 
 ---
 
 ## 🚀 Özellikler
 
-- **Cloudflare & Bot Koruması:** `curl_cffi` kütüphanesi (`impersonate="chrome120"`) ile TLS parmak izi ve HTTP/2 denetimlerini sorunsuz aşar.
-- **Akıllı Oturum Yönetimi:** Başarılı girişten sonra tokenları ve çerezleri kaydeder. Her çalıştığında şifre girmek yerine kayıtlı oturumla anında bağlanır.
+- **Çoklu Kullanıcı (Multi-User) Desteği:** Her kullanıcı `/token` komutuyla kendi Riot hesabını bağlayabilir. Tokenlar ve veriler `data/users/<chat_id>/` altında tamamen izole saklanır.
+- **Şifresiz Tarayıcı Girişi (`/token`):** Riot şifrenizi bota yazmanıza gerek kalmadan resmi Riot giriş sayfası üzerinden yönlendirme bağlantısı ile güvenli oturum açılır.
+- **Cloudflare & Bot Koruması:** `curl_cffi` (`impersonate="chrome120"`) ile TLS parmak izi ve HTTP/2 denetimlerini aşar.
 - **Dinamik Shard Tespiti:** Hesabınızın bulunduğu sunucu bölgesini (`EU`, `NA`, vb.) otomatik tespit eder.
-- **Zengin Medya Grubu:** 4 silah kaplamasını tek bir mesajda fotoğraflı Telegram albümü (`send_media_group`) olarak gönderir.
-- **Oyuncu Envanteri & Loadout:** Kuşanılmış silah skinlerini, stillerini, uğurluklarını, oyuncu kartını, unvanını ve seviyesini fotoğraflı gösterir (`/envanter`).
+- **Zengin Medya Grubu:** 4 günlük silah kaplamasını tek bir mesajda fotoğraflı Telegram albümü (`send_media_group`) olarak gönderir (`/magaza`).
+- **Oyuncu Envanteri & Loadout:** Kuşanılmış silah skinlerini, uğurluklarını, oyuncu kartını, unvanını ve seviyesini gösterir (`/envanter`).
 - **Skin Defteri:** Sahip olunan tüm silah skinlerini silahlara göre gruplayarak listeler (`/skindefteri`).
-- **Canlı Cüzdan & Gece Pazarı:** VP, RP ve Kingdom Credits bakiyenizi (`/cuzdan`) ve aktifse Gece Pazarı tekliflerinizi (`/gecepazari`) gösterir.
+- **Canlı Cüzdan & Gece Pazarı:** VP, Radyanit (RP) ve Kingdom Credits (KC) bakiyenizi (`/cuzdan`) ve aktifse Gece Pazarı tekliflerinizi (`/gecepazari`) gösterir.
 - **Aksesuar Mağazası:** Kingdom Credits ile satılan haftalık aksesuarları listeler (`/aksesuar`).
-- **Otomatik Zamanlayıcı:** `APScheduler` ile her gece Türkiye saatiyle **03:01**'de yeni mağazanızı otomatik iletir.
-- **Sıkı Güvenlik:** Sadece `.env` dosyasında izin verilen `AUTHORIZED_CHAT_ID` kullanıcısına yanıt verir; diğer istekleri yok sayar. Yalnızca **Okuma (Read-Only)** yapar.
+- **Otomatik Zamanlayıcı:** `APScheduler` ile her gece Türkiye saatiyle **03:01**'de günlük mağazayı otomatik iletir (`/bildirim` ile açılıp kapatılabilir).
 
 ---
 
 ## 🛠 Kurulum
 
-### 1. Sanal Ortam (Virtual Environment) Oluşturun
+### 1. Sanal Ortam (Virtual Environment) ve Bağımlılıklar
 ```bash
-python -m venv venv
+python3 -m venv venv
+
+# Linux / macOS:
+source venv/bin/activate
 
 # Windows (PowerShell veya CMD):
 venv\Scripts\activate
 
-# Linux / macOS:
-source venv/bin/activate
-```
-
-### 2. Bağımlılıkları Yükleyin
-```bash
 pip install -r requirements.txt
 ```
 
-### 3. Yapılandırma (`.env`)
-`.env.example` dosyasını `.env` olarak kopyalayın:
-```bash
-copy .env.example .env
+### 2. Yapılandırma (`.env`)
+Proje ana dizininde `.env` dosyası oluşturup aşağıdaki alanları doldurun:
+
+```env
+# Telegram Bot Yapılandırması (Zorunlu)
+TELEGRAM_BOT_TOKEN=bot_tokeniniz
+AUTHORIZED_CHAT_ID=admin_chat_id_numaraniz
+
+# Çoklu Kullanıcı & Mağaza Ayarları (Opsiyonel)
+ALLOW_ALL_USERS=true
+RIOT_REGION=eu
+STORE_LANGUAGE=tr-TR
 ```
 
-`.env` dosyasını açıp bilgilerinizi doldurun:
-- **`RIOT_USERNAME`**: Riot kullanıcı adınız.
-- **`RIOT_PASSWORD`**: Riot şifreniz.
-- **`RIOT_REGION`**: Sunucunuz (Türkiye ve Avrupa için `eu`).
 - **`TELEGRAM_BOT_TOKEN`**: [@BotFather](https://t.me/BotFather) üzerinden aldığınız bot belirteci.
-- **`AUTHORIZED_CHAT_ID`**: [@userinfobot](https://t.me/userinfobot) botuna mesaj atarak öğrenebileceğiniz Telegram Chat ID'niz (Sayısal değer).
+- **`AUTHORIZED_CHAT_ID`**: [@userinfobot](https://t.me/userinfobot) üzerinden öğrenebileceğiniz yönetici Telegram Chat ID'niz.
+- **`ALLOW_ALL_USERS`**: `true` ise bota yazan herkes kendi hesabını bağlayabilir; `false` ise yalnızca `AUTHORIZED_CHAT_ID` kullanabilir.
 
 ---
 
-## 🔑 İlk Kurulum & 2FA Onayı (Önemli)
+## 🤖 Çalıştırma
 
-Eğer Riot hesabınızda 2FA (E-posta kodu) açıksa, botu arka planda başlatmadan önce tek seferlik şu komutu çalıştırın:
-
-```bash
-python riot_auth.py
-```
-
-1. Terminal sizden e-postanıza gelen 6 haneli kodu isteyecektir.
-2. Kodu girdiğinizde oturum onaylanacak ve `cookies.json` oluşturulacaktır.
-3. Bu işlemden sonra çerezler uzun süre geçerli kalır ve bir daha kod girmeniz gerekmez.
-
----
-
-## 🤖 Botu Çalıştırma
-
+### Doğrudan Python ile
 ```bash
 python bot.py
 ```
 
-## 🤖 Bot Komutları
+### Docker ile
+```bash
+docker compose up -d --build
+```
+
+### Systemd Servisi ile (Linux)
+Projede örnek `valobot.service` dosyası yer almaktadır. Servis kuruluysa:
+```bash
+sudo systemctl restart valobot
+sudo systemctl status valobot
+```
+
+---
+
+## 💬 Bot Komutları
+
 - `/magaza` - Günlük 4 silah teklifini, kalan süreyi, öne çıkan paketi ve cüzdanı fotoğraflı albümle getirir.
-- `/envanter` (veya `/loadout`) - Kuşanmış olduğunuz tüm silah skinlerini, stillerini, uğurluklarını ve oyuncu kartı görselinizi getirir.
+- `/envanter` (veya `/loadout`) - Kuşanmış olduğunuz tüm silah skinlerini, uğurluklarını ve oyuncu kartı görselinizi getirir.
 - `/skindefteri` (veya `/skins`) - Hesabınızda sahip olduğunuz tüm silah skinlerini silah türlerine göre listeler.
 - `/cuzdan` - Anlık VP, RP ve Kingdom Credits bakiyenizi gösterir.
 - `/aksesuar` - Kingdom Credits ile satın alınabilen haftalık aksesuar mağazanızı listeler.
 - `/gecepazari` - Aktif dönemde Gece Pazarı indirimli skin tekliflerinizi listeler.
+- `/token` (veya `/giris`) - Resmi Riot giriş bağlantısı alır ve oturumunuzu bağlar/yeniler.
+- `/bildirim` - Gece 03:01 otomatik mağaza bildirimini açar veya kapatır.
+- `/cikis` - Bağlı Riot hesabının oturumunu kapatır ve kayıtlı tokenları siler.
 - `/durum` - Botun çalışma durumunu ve zamanlayıcısını kontrol eder.
+- `/yardim` - Botun kullanımı hakkında bilgi verir.
 
 ---
 
 ## 🔒 Güvenlik Notları
-- Bu script **kesinlikle read-only** çalışır; hiçbir satın alma veya ayar değiştirme API'si çağırmaz.
-- Tokenlar ve şifreler konsola veya Telegram mesajlarına asla yazdırılmaz.
-- `.env` ve `cookies.json` dosyalarını asla GitHub veya halka açık yerlerde paylaşmayın (`.gitignore` dosyasına eklenmiştir).
+
+- Bu bot **kesinlikle read-only** çalışır; hiçbir satın alma veya hesap ayarı değiştirme API'si çağırmaz.
+- Riot şifreniz bota yazılmaz; oturum yalnızca resmi Riot yönlendirme bağlantısındaki `access_token` üzerinden alınır ve mesajınız sohbetten otomatik silinir.
+- `.env`, `data/`, `*.db`, `tokens.json` ve `cookies.json` dosyaları `.gitignore` ile korunmaktadır; asla herkese açık ortamlarda paylaşmayın.
