@@ -4,10 +4,11 @@ After=network.target
 
 [Service]
 Type=simple
-User=root
-WorkingDirectory=/root/Valo-Magaza
-Environment="PATH=/root/Valo-Magaza/venv/bin"
-ExecStart=/root/Valo-Magaza/venv/bin/python bot.py
+# Replace your_username and /path/to/Valo-Market with your actual server values
+User=your_username
+WorkingDirectory=/path/to/Valo-Market
+Environment="PATH=/path/to/Valo-Market/venv/bin"
+ExecStart=/path/to/Valo-Market/venv/bin/python bot.py
 Restart=always
 RestartSec=10
 

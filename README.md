@@ -254,3 +254,12 @@ sudo systemctl restart valobot
 - `/abmelden` - Abmelden und gespeicherte Tokens sicher löschen.
 - `/status` - Status des Bots und Schedulers prüfen.
 - `/hilfe` - Hilfe und Bedienungsanleitung aufrufen.
+
+---
+
+## ⚠️ Disclaimer & License
+
+- **Disclaimer:** This project is not affiliated with, endorsed by, or officially connected to Riot Games or Valorant. It uses undocumented Riot Sign-On (RSO) and Valorant Client APIs for educational and personal use only. Use at your own risk.
+- **Security Note:** By default, `ALLOW_ALL_USERS=true` allows any Telegram user to link their own Riot account via `/token`. Set `ALLOW_ALL_USERS=false` in `.env` if you want to restrict the bot strictly to `AUTHORIZED_CHAT_ID`.
+- **License:** Distributed under the [MIT License](LICENSE).
+

@@ -6,9 +6,8 @@ services:
     env_file:
       - .env
     volumes:
-      # Oturum tokenları ve çerezlerin kalıcı olması için mount ediyoruz
-      - ./tokens.json:/app/tokens.json
-      - ./cookies.json:/app/cookies.json
+      # Persist user database and session tokens across container restarts
+      - ./data:/app/data
     environment:
       - TZ=Europe/Istanbul
       - PYTHONUNBUFFERED=1

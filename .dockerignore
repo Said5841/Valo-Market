@@ -5,6 +5,9 @@ __pycache__
 .git
 .gitignore
 .env
-Valo_hesaplar.txt
+data
+*.db
+tokens.json
+cookies.json
 venv
 .venv
