@@ -79,8 +79,6 @@ class RiotAuthClient:
         self.session.headers.update({
             "Accept": "application/json",
             "Content-Type": "application/json",
-            "Origin": "https://authenticate.riotgames.com",
-            "Referer": "https://authenticate.riotgames.com/",
         })
 
     def has_saved_tokens(self) -> bool:
@@ -403,6 +401,7 @@ class RiotAuthClient:
         }
         resp = self.session.post(config.ENTITLEMENTS_URL, headers=headers, json={}, timeout=15)
         if resp.status_code != 200:
+            logger.warning(f"Entitlements hatası ({resp.status_code}): {resp.text[:200]}")
             raise RiotAuthError(f"Entitlements token alınamadı. HTTP: {resp.status_code}")
         
         entitlements_token = resp.json().get("entitlements_token")
