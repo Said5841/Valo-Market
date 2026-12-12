@@ -658,13 +658,15 @@ def handle_night_market(message: Message):
             get_text(lang, "nightmarket_title"),
             "──────────────────────"
         ]
-        media_group = []
-        for i, item in enumerate(res.night_market):
+        for item in res.night_market:
             lines.append(
                 f"• <b>{item.name}</b>\n"
                 f"  <s>{item.original_price:,} VP</s> ➡️ <b>{item.discounted_price:,} VP</b> (%{item.discount_percent})"
             )
-            caption = "\n".join(lines) if i == 0 else ""
+        full_caption = "\n".join(lines)
+        media_group = []
+        for i, item in enumerate(res.night_market):
+            caption = full_caption if i == 0 else ""
             icon = item.icon_url or "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/0/largeicon.png"
             media_group.append(InputMediaPhoto(media=icon, caption=caption, parse_mode="HTML"))
 
@@ -706,12 +708,14 @@ def handle_accessory(message: Message):
             f"{get_text(lang, 'remaining_time')} {format_remaining_time(res.accessory_remaining_seconds, lang)}",
             "──────────────────────"
         ]
-        media_group = []
-        for i, item in enumerate(res.accessory_store):
+        for item in res.accessory_store:
             lines.append(
                 f"• <b>[{item.item_type_name}]</b> {item.name}: <b>{item.price:,} KC</b>"
             )
-            caption = "\n".join(lines) if i == 0 else ""
+        full_caption = "\n".join(lines)
+        media_group = []
+        for i, item in enumerate(res.accessory_store):
+            caption = full_caption if i == 0 else ""
             icon = item.icon_url or "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/0/largeicon.png"
             media_group.append(InputMediaPhoto(media=icon, caption=caption, parse_mode="HTML"))
 
