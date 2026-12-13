@@ -28,14 +28,26 @@ def main() -> None:
         width=1180,
         height=780,
         min_size=(920, 640),
-        background_color="#0f1923",
+        background_color="#0b0e14",
     )
     api.attach_window(window)
 
+    storage_dir = api.data_dir / "webview_profile"
+    storage_dir.mkdir(parents=True, exist_ok=True)
+    kwargs: dict[str, object] = {
+        "private_mode": False,
+        "storage_path": str(storage_dir),
+    }
     if sys.platform == "win32":
-        webview.start(gui="edgechromium")
-    else:
-        webview.start()
+        kwargs["gui"] = "edgechromium"
+
+    try:
+        webview.start(**kwargs)
+    except TypeError:
+        if sys.platform == "win32":
+            webview.start(gui="edgechromium")
+        else:
+            webview.start()
 
 
 if __name__ == "__main__":

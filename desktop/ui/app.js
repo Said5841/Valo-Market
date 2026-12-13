@@ -7,6 +7,7 @@
     storeData: null,
     loadoutData: null,
     collectionData: null,
+    staleTabs: { store: false, loadout: false, collection: false },
     collectionFilter: "ALL",
     collectionSearch: "",
     storeRemaining: 0,
@@ -28,6 +29,15 @@
     toast.classList.add("show");
     clearTimeout(toast._hideTimer);
     toast._hideTimer = setTimeout(() => toast.classList.remove("show"), 2600);
+  }
+
+  function setRefreshing(active) {
+    const btn = el("btn-refresh");
+    const icon = el("refresh-icon");
+    const label = el("refresh-label");
+    btn.disabled = active;
+    icon.classList.toggle("spinning", active);
+    label.textContent = active ? t("refreshing") : t("btn_refresh");
   }
 
   function formatDuration(totalSeconds) {
@@ -122,7 +132,6 @@
     const data = state.storeData;
     if (!data) return;
 
-    // Top bar
     if (data.player_name) el("topbar-player").textContent = data.player_name;
     const shardEl = el("topbar-shard");
     shardEl.textContent = (data.shard || "EU").toUpperCase();
@@ -136,7 +145,6 @@
     el("store-timer").textContent = formatDuration(state.storeRemaining);
     el("accessory-timer").textContent = formatDuration(state.accessoryRemaining);
 
-    // Bundle hero
     const bundleContainer = el("bundle-container");
     if (data.bundle) {
       bundleContainer.innerHTML = `
@@ -149,7 +157,7 @@
             </div>
             <div class="bundle-meta">
               <div class="price-tag">${fmtNum(data.bundle.price)} <span class="unit">VP</span></div>
-              <div style="font-size:12px;color:#8b9bb4;margin-top:2px;">
+              <div style="font-size:12px;color:#8b95a7;margin-top:2px;">
                 <span id="bundle-timer">${formatDuration(state.bundleRemaining)}</span>
               </div>
             </div>
@@ -159,7 +167,6 @@
       bundleContainer.innerHTML = "";
     }
 
-    // 4 Daily Offers
     el("store-grid").innerHTML = (data.items || [])
       .map(
         (item) => `
@@ -177,7 +184,6 @@
       )
       .join("");
 
-    // Night Market
     const nmContainer = el("night-market-container");
     if (data.night_market && data.night_market.length > 0) {
       nmContainer.innerHTML = `<div class="store-grid">${data.night_market
@@ -206,7 +212,6 @@
         </div>`;
     }
 
-    // Accessories
     const accContainer = el("accessory-container");
     if (data.accessory_store && data.accessory_store.length > 0) {
       accContainer.innerHTML = `<div class="store-grid">${data.accessory_store
@@ -244,9 +249,7 @@
       .map(
         (g) => `
         <article class="gun-card">
-          <div class="gun-card-top">
-            <span>${escapeHtml(g.weapon_name)}</span>
-          </div>
+          <div class="gun-card-top"><span>${escapeHtml(g.weapon_name)}</span></div>
           ${g.icon_url ? `<img src="${escapeHtml(g.icon_url)}" alt="">` : ""}
           <div class="gun-skin-name">${escapeHtml(g.skin_name)}</div>
           ${g.charm_name ? `<div class="gun-charm">${escapeHtml(t("label_charm"))}: ${escapeHtml(g.charm_name)}</div>` : ""}
@@ -259,7 +262,7 @@
         ${data.player_card_image ? `<img class="profile-card-img" src="${escapeHtml(data.player_card_image)}" alt="">` : ""}
         <div>
           <h3>${escapeHtml(data.player_name)}</h3>
-          ${data.player_title ? `<div style="color:#8b9bb4;font-size:13px;">${escapeHtml(data.player_title)}</div>` : ""}
+          ${data.player_title ? `<div style="color:#8b95a7;font-size:12.5px;">${escapeHtml(data.player_title)}</div>` : ""}
           <div class="profile-stats">
             <span class="stat-chip">${escapeHtml(t("label_level"))}<strong>${fmtNum(data.account_level)}</strong></span>
             <span class="stat-chip">${escapeHtml(t("label_owned_skins"))}<strong>${fmtNum(data.total_owned_skins)}</strong></span>
@@ -316,55 +319,76 @@
     container.innerHTML = groupsHtml || `<div class="empty-state"><p>${escapeHtml(t("collection_empty"))}</p></div>`;
   }
 
-  async function loadStore(force = false) {
-    if (state.storeData && !force) return;
+  async function loadStore(force = false, silent = false) {
+    if (state.storeData && !force && !state.staleTabs.store) return;
     showError(null);
-    renderSkeletons("store-grid", 4);
-    el("bundle-container").innerHTML = "";
-    el("btn-refresh").disabled = true;
+    if (!silent && !state.storeData) {
+      renderSkeletons("store-grid", 4);
+      el("bundle-container").innerHTML = "";
+    }
+    setRefreshing(true);
     try {
-      const res = await window.pywebview.api.get_store_data();
+      const res = await window.pywebview.api.get_store_data(force);
       if (!res.ok) {
-        el("store-grid").innerHTML = "";
+        if (!state.storeData) el("store-grid").innerHTML = "";
         showError(res);
         return;
       }
       state.storeData = res.data;
-      state.storeRemaining = res.data.remaining_seconds || 0;
-      state.bundleRemaining = res.data.bundle ? res.data.bundle.remaining_seconds || 0 : 0;
-      state.accessoryRemaining = res.data.accessory_remaining_seconds || 0;
+      state.staleTabs.store = false;
+      if (force || !state.storeRemaining) {
+        state.storeRemaining = res.data.remaining_seconds || 0;
+        state.bundleRemaining = res.data.bundle ? res.data.bundle.remaining_seconds || 0 : 0;
+        state.accessoryRemaining = res.data.accessory_remaining_seconds || 0;
+      }
       renderStoreViews();
     } finally {
-      el("btn-refresh").disabled = false;
+      setRefreshing(false);
     }
   }
 
-  async function loadLoadout(force = false) {
-    if (state.loadoutData && !force) return;
+  async function loadLoadout(force = false, silent = false) {
+    if (state.loadoutData && !force && !state.staleTabs.loadout) return;
     showError(null);
-    el("loadout-container").innerHTML = `<div class="empty-state"><p>${escapeHtml(t("loading"))}</p></div>`;
-    const res = await window.pywebview.api.get_loadout_data();
-    if (!res.ok) {
-      el("loadout-container").innerHTML = "";
-      showError(res);
-      return;
+    if (!silent && !state.loadoutData) {
+      el("loadout-container").innerHTML = `<div class="empty-state"><p>${escapeHtml(t("loading"))}</p></div>`;
     }
-    state.loadoutData = res.data;
-    renderLoadout();
+    setRefreshing(true);
+    try {
+      const res = await window.pywebview.api.get_loadout_data(force);
+      if (!res.ok) {
+        if (!state.loadoutData) el("loadout-container").innerHTML = "";
+        showError(res);
+        return;
+      }
+      state.loadoutData = res.data;
+      state.staleTabs.loadout = false;
+      renderLoadout();
+    } finally {
+      setRefreshing(false);
+    }
   }
 
-  async function loadCollection(force = false) {
-    if (state.collectionData && !force) return;
+  async function loadCollection(force = false, silent = false) {
+    if (state.collectionData && !force && !state.staleTabs.collection) return;
     showError(null);
-    el("collection-container").innerHTML = `<div class="empty-state"><p>${escapeHtml(t("loading"))}</p></div>`;
-    const res = await window.pywebview.api.get_collection_data();
-    if (!res.ok) {
-      el("collection-container").innerHTML = "";
-      showError(res);
-      return;
+    if (!silent && !state.collectionData) {
+      el("collection-container").innerHTML = `<div class="empty-state"><p>${escapeHtml(t("loading"))}</p></div>`;
     }
-    state.collectionData = res.data;
-    renderCollection();
+    setRefreshing(true);
+    try {
+      const res = await window.pywebview.api.get_collection_data(force);
+      if (!res.ok) {
+        if (!state.collectionData) el("collection-container").innerHTML = "";
+        showError(res);
+        return;
+      }
+      state.collectionData = res.data;
+      state.staleTabs.collection = false;
+      renderCollection();
+    } finally {
+      setRefreshing(false);
+    }
   }
 
   function switchView(viewName) {
@@ -375,23 +399,47 @@
     document.querySelectorAll(".view").forEach((section) => {
       section.classList.toggle("hidden", section.id !== `view-${viewName}`);
     });
-    if (viewName === "loadout") loadLoadout();
-    if (viewName === "collection") loadCollection();
+    if (viewName === "store" || viewName === "night-market" || viewName === "accessories") {
+      loadStore(false, true);
+    } else if (viewName === "loadout") {
+      loadLoadout(false, false);
+    } else if (viewName === "collection") {
+      loadCollection(false, false);
+    }
   }
 
   async function changeLanguage(lang) {
     const res = await window.pywebview.api.set_language(lang);
     if (!res.ok) return;
     state.lang = res.language;
-    state.storeData = null;
-    state.loadoutData = null;
-    state.collectionData = null;
+    // Instant UI update without wiping existing screen data or showing skeletons
     applyTranslations();
-    if (state.authenticated) {
-      await loadStore(true);
-      if (state.view === "loadout") await loadLoadout(true);
-      if (state.view === "collection") await loadCollection(true);
+    state.staleTabs = { store: true, loadout: true, collection: true };
+    if (!state.authenticated) return;
+
+    // Only re-localize the currently visible tab (uses backend per-language cache / local catalog)
+    if (state.view === "loadout") {
+      await loadLoadout(false, true);
+    } else if (state.view === "collection") {
+      await loadCollection(false, true);
+    } else {
+      await loadStore(false, true);
     }
+  }
+
+  async function submitRedirectUrl(rawUrl) {
+    const url = String(rawUrl || "").trim();
+    if (!url) {
+      showToast(t("clipboard_empty"));
+      return;
+    }
+    const res = await window.pywebview.api.submit_redirect_url(url);
+    if (!res.ok) {
+      showToast(res.message || t("error_generic"));
+      return;
+    }
+    el("manual-url-input").value = "";
+    await window.__onRiotLoginSuccess();
   }
 
   window.__onRiotLoginSuccess = async () => {
@@ -399,10 +447,11 @@
     state.storeData = null;
     state.loadoutData = null;
     state.collectionData = null;
+    state.staleTabs = { store: true, loadout: true, collection: true };
     updateSessionIndicator();
     showAuthScreen(false);
     showToast(t("auth_success"));
-    await loadStore(true);
+    await loadStore(true, false);
   };
 
   window.__onRiotLoginError = (message) => {
@@ -419,9 +468,9 @@
     });
 
     el("btn-refresh").addEventListener("click", () => {
-      if (state.view === "loadout") loadLoadout(true);
-      else if (state.view === "collection") loadCollection(true);
-      else loadStore(true);
+      if (state.view === "loadout") loadLoadout(true, false);
+      else if (state.view === "collection") loadCollection(true, false);
+      else loadStore(true, false);
     });
 
     el("btn-login-riot").addEventListener("click", async () => {
@@ -440,16 +489,30 @@
       if (state.authUrl) window.pywebview.api.open_external_url(state.authUrl);
     });
 
-    el("btn-submit-manual-url").addEventListener("click", async () => {
-      const url = el("manual-url-input").value.trim();
-      if (!url) return;
-      const res = await window.pywebview.api.submit_redirect_url(url);
-      if (!res.ok) {
-        showToast(res.message || t("error_generic"));
+    el("btn-submit-manual-url").addEventListener("click", () => {
+      submitRedirectUrl(el("manual-url-input").value);
+    });
+
+    el("btn-paste-connect").addEventListener("click", async () => {
+      let clipText = "";
+      try {
+        if (navigator.clipboard && navigator.clipboard.readText) {
+          clipText = await navigator.clipboard.readText();
+        }
+      } catch {
+        clipText = "";
+      }
+      if (!clipText) {
+        const clipRes = await window.pywebview.api.read_clipboard_text();
+        if (clipRes && clipRes.ok) clipText = clipRes.text || "";
+      }
+      clipText = String(clipText || "").trim();
+      if (!clipText || !clipText.includes("access_token=")) {
+        showToast(t("clipboard_empty"));
         return;
       }
-      el("manual-url-input").value = "";
-      await window.__onRiotLoginSuccess();
+      el("manual-url-input").value = clipText;
+      await submitRedirectUrl(clipText);
     });
 
     el("btn-logout").addEventListener("click", async () => {
@@ -458,6 +521,7 @@
       state.storeData = null;
       state.loadoutData = null;
       state.collectionData = null;
+      state.staleTabs = { store: false, loadout: false, collection: false };
       el("topbar-player").textContent = "—";
       el("topbar-shard").classList.add("hidden");
       el("wallet-vp").textContent = "—";
@@ -489,13 +553,13 @@
     state.lang = res.language || "tr";
     state.authenticated = Boolean(res.authenticated);
     state.authUrl = res.auth_url || "";
-    el("about-version").textContent = res.version || "1.1.0";
+    el("about-version").textContent = res.version || "1.1.1";
     el("about-data-dir").textContent = res.data_dir || "—";
     applyTranslations();
 
     if (state.authenticated) {
       showAuthScreen(false);
-      await loadStore(true);
+      await loadStore(true, false);
     } else {
       showAuthScreen(true);
     }

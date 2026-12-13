@@ -19,20 +19,30 @@
       </div>
       <span class="auth-badge" data-i18n="auth_badge">PASSWORDLESS RIOT SIGN-ON</span>
       <h1 data-i18n="auth_title">Check Your Valorant Store Instantly</h1>
-      <p data-i18n="auth_desc">Sign in via official Riot Sign-On.</p>
-      <button id="btn-login-riot" class="btn btn-primary btn-lg" type="button">
-        <span data-i18n="btn_login_riot">Sign in with Riot</span>
-      </button>
+      <p data-i18n="auth_desc"></p>
 
-      <details class="manual-auth">
-        <summary data-i18n="auth_manual_toggle">Fallback: Paste redirect URL</summary>
-        <div class="manual-auth-body">
-          <p class="manual-hint" data-i18n="auth_manual_hint"></p>
-          <button id="btn-open-auth-browser" class="btn btn-sm" type="button" data-i18n="btn_open_external">Open in Browser</button>
+      <!-- Quick Browser / Chrome Login -->
+      <div class="auth-option">
+        <div class="auth-option-title" data-i18n="auth_chrome_title">Quick Login</div>
+        <div class="auth-option-desc" data-i18n="auth_chrome_desc"></div>
+        <button id="btn-open-auth-browser" class="btn btn-primary btn-lg" type="button" data-i18n="btn_open_external">Open in Browser (Chrome)</button>
+        <div class="auth-inline-row">
           <input id="manual-url-input" class="input" type="text" data-i18n-placeholder="auth_url_placeholder" placeholder="https://playvalorant.com/opt_in#access_token=...">
-          <button id="btn-submit-manual-url" class="btn btn-sm btn-primary" type="button" data-i18n="btn_submit_url">Submit URL</button>
+          <button id="btn-submit-manual-url" class="btn btn-sm" type="button" data-i18n="btn_submit_url">Connect</button>
         </div>
-      </details>
+        <button id="btn-paste-connect" class="btn btn-ghost btn-lg" type="button" data-i18n="btn_paste_connect">Paste &amp; Connect</button>
+      </div>
+
+      <div class="auth-divider"><span data-i18n="auth_or">OR</span></div>
+
+      <!-- Persistent In-App Window -->
+      <div class="auth-option">
+        <div class="auth-option-title" data-i18n="auth_inapp_title">In-App Window</div>
+        <div class="auth-option-desc" data-i18n="auth_inapp_desc"></div>
+        <button id="btn-login-riot" class="btn btn-lg" type="button">
+          <span data-i18n="btn_login_riot">Sign in inside App</span>
+        </button>
+      </div>
 
       <div class="auth-lang-row">
         <button class="lang-pill" data-lang="tr" type="button">TR</button>
@@ -56,27 +66,27 @@
 
       <nav class="nav">
         <button class="nav-item active" data-view="store" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
           <span data-i18n="nav_store">Daily Store</span>
         </button>
         <button class="nav-item" data-view="night-market" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
           <span data-i18n="nav_night_market">Night Market</span>
         </button>
         <button class="nav-item" data-view="accessories" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
           <span data-i18n="nav_accessories">Accessories</span>
         </button>
         <button class="nav-item" data-view="loadout" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
           <span data-i18n="nav_loadout">Loadout &amp; Profile</span>
         </button>
         <button class="nav-item" data-view="collection" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
           <span data-i18n="nav_collection">Collection</span>
         </button>
         <button class="nav-item" data-view="settings" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           <span data-i18n="nav_settings">Settings</span>
         </button>
       </nav>
@@ -102,12 +112,15 @@
           <span id="topbar-shard" class="shard-badge hidden">EU</span>
         </div>
         <div class="topbar-right">
-          <div class="wallet-bar">
-            <div class="wallet-pill vp"><span class="tag">VP</span><span id="wallet-vp">—</span></div>
-            <div class="wallet-pill rp"><span class="tag">RP</span><span id="wallet-rp">—</span></div>
-            <div class="wallet-pill kc"><span class="tag">KC</span><span id="wallet-kc">—</span></div>
+          <div class="wallet-strip">
+            <div class="wallet-item vp"><span class="tag">VP</span><span id="wallet-vp">—</span></div>
+            <div class="wallet-item rp"><span class="tag">RP</span><span id="wallet-rp">—</span></div>
+            <div class="wallet-item kc"><span class="tag">KC</span><span id="wallet-kc">—</span></div>
           </div>
-          <button id="btn-refresh" class="btn btn-sm" type="button" data-i18n="btn_refresh">Refresh</button>
+          <button id="btn-refresh" class="btn btn-sm" type="button">
+            <svg id="refresh-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            <span id="refresh-label" data-i18n="btn_refresh">Refresh</span>
+          </button>
         </div>
       </header>
 
@@ -216,7 +229,7 @@
               <h3 data-i18n="settings_about_title">About</h3>
               <div class="kv-row">
                 <span data-i18n="settings_version">Version</span>
-                <code id="about-version">1.1.0</code>
+                <code id="about-version">1.1.1</code>
               </div>
               <div class="kv-row">
                 <span data-i18n="settings_data_dir">Data Folder</span>

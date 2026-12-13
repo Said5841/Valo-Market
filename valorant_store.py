@@ -7,8 +7,10 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import time
 from dataclasses import dataclass
-from typing import List, Optional, Dict, Tuple, Any
+from pathlib import Path
+from typing import List, Optional, Dict, Any
 from curl_cffi import requests
 
 import config
@@ -117,12 +119,16 @@ CATEGORY_ORDER = {
 class ValorantStoreClient:
     # Dil bazlı valorant-api.com silah ve skin önbelleği: { "tr-TR": {...}, "en-US": {...} }
     _shared_weapons_caches: Dict[str, Dict[str, Any]] = {}
+    _shared_buddies_caches: Dict[str, Dict[str, str]] = {}
+    _shard_cache: Dict[str, str] = {}
+    _client_version_cache: Optional[tuple[str, float]] = None
 
     def __init__(
         self,
         auth_client: Optional[RiotAuthClient] = None,
         user_id: Optional[int | str] = None,
-        language: str = "tr-TR"
+        language: str = "tr-TR",
+        cache_dir: Optional[Path] = None,
     ):
         if auth_client:
             self.auth_client = auth_client
@@ -132,11 +138,42 @@ class ValorantStoreClient:
             self.auth_client = RiotAuthClient()
 
         self.language = language
+        self.cache_dir = Path(cache_dir) if cache_dir is not None else None
+        if self.cache_dir is not None:
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.session = requests.Session(impersonate="chrome120")
 
+    def _read_disk_cache(self, filename: str, ttl_seconds: int = 86400) -> Optional[Any]:
+        if self.cache_dir is None:
+            return None
+        path = self.cache_dir / filename
+        if not path.exists():
+            return None
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(payload, dict) and payload.get("expires_at", 0) > time.time():
+                return payload.get("data")
+        except (OSError, json.JSONDecodeError, TypeError, ValueError):
+            return None
+        return None
+
+    def _write_disk_cache(self, filename: str, data: Any, ttl_seconds: int = 86400) -> None:
+        if self.cache_dir is None:
+            return
+        try:
+            path = self.cache_dir / filename
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(
+                json.dumps({"expires_at": time.time() + ttl_seconds, "data": data}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+        except OSError as e:
+            logger.debug(f"Disk önbelleği yazılamadı ({filename}): {e}")
 
     def _get_player_shard(self, tokens: RiotTokens) -> str:
         """valapidocs standartlarına göre kullanıcının canlı oyun bölgesini (shard) otomatik tespit eder."""
+        if tokens.puuid in ValorantStoreClient._shard_cache:
+            return ValorantStoreClient._shard_cache[tokens.puuid]
         try:
             resp = self.session.put(
                 config.PAS_GEO_URL,
@@ -151,6 +188,7 @@ class ValorantStoreClient:
                 affinities = resp.json().get("affinities", {})
                 live_shard = affinities.get("live")
                 if live_shard:
+                    ValorantStoreClient._shard_cache[tokens.puuid] = live_shard
                     logger.info(f"Hesap sunucu bölgesi (shard) otomatik tespit edildi: {live_shard}")
                     return live_shard
         except Exception as e:
@@ -158,21 +196,30 @@ class ValorantStoreClient:
         return config.RIOT_REGION or "eu"
 
     def _get_riot_client_version(self) -> str:
-        """valorant-api.com üzerinden dinamik olarak güncel istemci sürümünü çeker."""
+        """valorant-api.com üzerinden dinamik olarak güncel istemci sürümünü çeker (1 saat önbellekli)."""
+        cached = ValorantStoreClient._client_version_cache
+        if cached and cached[1] > time.time():
+            return cached[0]
         try:
             resp = self.session.get(config.VALORANT_API_VERSION_URL, timeout=10)
             if resp.status_code == 200:
                 data = resp.json()
                 client_version = data.get("data", {}).get("riotClientVersion")
                 if client_version:
+                    ValorantStoreClient._client_version_cache = (client_version, time.time() + 3600)
                     return client_version
         except Exception as e:
             logger.warning(f"Dinamik istemci sürümü alınamadı, fallback kullanılacak: {e}")
-        
+
         return "release-09.07-shipping-1-2940250"
 
     def _get_skin_details(self, skin_level_uuid: str) -> tuple[str, str]:
-        """valorant-api.com üzerinden skin adını ve görsel linkini çeker."""
+        """Önce bellek/disk önbelleğinden, yoksa valorant-api.com üzerinden skin adını ve görselini çeker."""
+        cache = self._get_weapons_data()
+        skin_info = cache.get("skin_map", {}).get(skin_level_uuid.lower())
+        if skin_info and skin_info.get("skin"):
+            return skin_info["skin"], skin_info.get("icon") or ""
+
         url = f"{config.VALORANT_API_ITEM_URL}/{skin_level_uuid}?language={self.language}"
         try:
             resp = self.session.get(url, timeout=10)
@@ -183,7 +230,7 @@ class ValorantStoreClient:
                 return name, icon
         except Exception as e:
             logger.warning(f"Skin detayı alınamadı ({skin_level_uuid}): {e}")
-        
+
         return "Bilinmeyen Silah Skini", ""
 
     def _get_bundle_details(self, bundle_uuid: str) -> tuple[str, str]:
@@ -225,9 +272,15 @@ class ValorantStoreClient:
         return fallback_type, "Aksesuar Eşyası", ""
 
     def _get_weapons_data(self) -> Dict[str, Any]:
-        """valorant-api.com üzerinden tüm silah, skin ve chroma verilerini dil bazlı önbelleğe alır."""
+        """valorant-api.com üzerinden tüm silah, skin ve chroma verilerini dil bazlı bellek/disk önbelleğe alır."""
         if self.language in ValorantStoreClient._shared_weapons_caches:
             return ValorantStoreClient._shared_weapons_caches[self.language]
+
+        disk_name = f"weapons_{self.language}.json"
+        disk_data = self._read_disk_cache(disk_name, ttl_seconds=86400)
+        if isinstance(disk_data, dict) and "weapon_map" in disk_data and "skin_map" in disk_data:
+            ValorantStoreClient._shared_weapons_caches[self.language] = disk_data
+            return disk_data
 
         try:
             url = f"{config.VALORANT_API_WEAPONS_URL}?language={self.language}"
@@ -258,15 +311,44 @@ class ValorantStoreClient:
                                 "skin": chr.get("displayName", w_name),
                                 "icon": chr.get("fullRender") or chr.get("displayIcon")
                             }
-                ValorantStoreClient._shared_weapons_caches[self.language] = {
-                    "weapon_map": weapon_map,
-                    "skin_map": skin_map
-                }
-                return ValorantStoreClient._shared_weapons_caches[self.language]
+                payload = {"weapon_map": weapon_map, "skin_map": skin_map}
+                ValorantStoreClient._shared_weapons_caches[self.language] = payload
+                self._write_disk_cache(disk_name, payload, ttl_seconds=86400)
+                return payload
         except Exception as e:
             logger.warning(f"Silah verisi önbelleği alınamadı ({self.language}): {e}")
 
         return {"weapon_map": {}, "skin_map": {}}
+
+    def _get_buddies_data(self) -> Dict[str, str]:
+        """Tüm silah uğurluklarını tek istekte çekip dil bazlı bellek/disk önbelleğe alır."""
+        if self.language in ValorantStoreClient._shared_buddies_caches:
+            return ValorantStoreClient._shared_buddies_caches[self.language]
+
+        disk_name = f"buddies_{self.language}.json"
+        disk_data = self._read_disk_cache(disk_name, ttl_seconds=86400)
+        if isinstance(disk_data, dict):
+            ValorantStoreClient._shared_buddies_caches[self.language] = disk_data
+            return disk_data
+
+        try:
+            url = f"https://valorant-api.com/v1/buddies?language={self.language}"
+            resp = self.session.get(url, timeout=12)
+            if resp.status_code == 200:
+                buddy_map: Dict[str, str] = {}
+                for buddy in resp.json().get("data", []):
+                    b_name = buddy.get("displayName") or ""
+                    for lvl in buddy.get("levels", []):
+                        lvl_uuid = (lvl.get("uuid") or "").lower()
+                        if lvl_uuid:
+                            buddy_map[lvl_uuid] = b_name or lvl.get("displayName") or ""
+                ValorantStoreClient._shared_buddies_caches[self.language] = buddy_map
+                self._write_disk_cache(disk_name, buddy_map, ttl_seconds=86400)
+                return buddy_map
+        except Exception as e:
+            logger.warning(f"Uğurluk önbelleği alınamadı ({self.language}): {e}")
+
+        return {}
 
     def _decode_player_name(self, id_token: str) -> str:
         """id_token JWT payload'ından oyuncu adını ve etiketini (Riot ID) çözer."""
@@ -318,9 +400,13 @@ class ValorantStoreClient:
         return ""
 
     def _get_buddy_details(self, buddy_level_uuid: str) -> Optional[str]:
-        """Uğurluk (charm) adını çeker."""
+        """Uğurluk (charm) adını önce toplu önbellekten, yoksa tekil istekten çeker."""
         if not buddy_level_uuid:
             return None
+        buddies_map = self._get_buddies_data()
+        cached_name = buddies_map.get(buddy_level_uuid.lower())
+        if cached_name:
+            return cached_name
         try:
             url = f"{config.VALORANT_API_BUDDY_URL}/{buddy_level_uuid}?language={self.language}"
             resp = self.session.get(url, timeout=5)
@@ -489,11 +575,8 @@ class ValorantStoreClient:
             shard=shard
         )
 
-    def fetch_owned_skins(self, retry_on_auth_fail: bool = True) -> Dict[str, List[str]]:
-        """
-        Kullanıcının sahip olduğu tüm skinleri çeker ve silahlara göre gruplanmış sözlük olarak döndürür:
-        { "VANDAL": ["Yağmacı Vandal", "Gaia'nın İntikamı Vandal", ...], "PHANTOM": [...] }
-        """
+    def fetch_owned_skin_ids(self, retry_on_auth_fail: bool = True) -> List[str]:
+        """Kullanıcının sahip olduğu skin level/item UUID listesini Riot API'sinden çeker."""
         tokens: RiotTokens = self.auth_client.authenticate()
         shard = self._get_player_shard(tokens)
         client_version = self._get_riot_client_version()
@@ -515,19 +598,22 @@ class ValorantStoreClient:
                     self.auth_client.tokens_path.unlink()
                 except Exception:
                     pass
-            return self.fetch_owned_skins(retry_on_auth_fail=False)
+            return self.fetch_owned_skin_ids(retry_on_auth_fail=False)
 
         if resp.status_code != 200:
             raise RuntimeError(f"Sahip olunan skinler alınamadı. HTTP {resp.status_code}")
 
         items = resp.json().get("Entitlements", [])
+        return [it.get("ItemID", "") for it in items if it.get("ItemID")]
+
+    def group_owned_skins(self, item_ids: List[str]) -> Dict[str, List[str]]:
+        """Ham skin UUID listesini seçili dilde silahlara göre gruplanmış sözlüğe çevirir."""
         cache = self._get_weapons_data()
         skin_map = cache.get("skin_map", {})
 
         grouped: Dict[str, List[str]] = {}
-        for it in items:
-            item_id = it.get("ItemID", "").lower()
-            skin_info = skin_map.get(item_id)
+        for item_id in item_ids:
+            skin_info = skin_map.get(item_id.lower())
             if skin_info:
                 w_name = skin_info["weapon"]
                 s_name = skin_info["skin"]
@@ -537,6 +623,14 @@ class ValorantStoreClient:
                     grouped[w_name].append(s_name)
 
         return grouped
+
+    def fetch_owned_skins(self, retry_on_auth_fail: bool = True) -> Dict[str, List[str]]:
+        """
+        Kullanıcının sahip olduğu tüm skinleri çeker ve silahlara göre gruplanmış sözlük olarak döndürür:
+        { "VANDAL": ["Yağmacı Vandal", "Gaia'nın İntikamı Vandal", ...], "PHANTOM": [...] }
+        """
+        item_ids = self.fetch_owned_skin_ids(retry_on_auth_fail=retry_on_auth_fail)
+        return self.group_owned_skins(item_ids)
 
     def fetch_daily_store(self, retry_on_auth_fail: bool = True) -> StoreResult:
         """

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import subprocess
@@ -57,10 +58,25 @@ class DesktopApi:
         self.store_client = store_client or ValorantStoreClient(
             auth_client=self.auth_client,
             language=self.settings.api_language,
+            cache_dir=self.data_dir / "cache",
         )
         self._main_window: Any = None
         self._login_lock = threading.Lock()
         self._login_active = False
+
+        # Smart in-memory caches so tab switches & language changes stay instant
+        self._store_cache: dict[str, dict[str, Any]] = {}
+        self._last_store_data: dict[str, Any] | None = None
+        self._loadout_cache: dict[str, dict[str, Any]] = {}
+        self._collection_cache: dict[str, dict[str, Any]] = {}
+        self._cached_owned_item_ids: list[str] | None = None
+
+    def _clear_caches(self) -> None:
+        self._store_cache.clear()
+        self._last_store_data = None
+        self._loadout_cache.clear()
+        self._collection_cache.clear()
+        self._cached_owned_item_ids = None
 
     def attach_window(self, window: Any) -> None:
         self._main_window = window
@@ -118,7 +134,7 @@ class DesktopApi:
                 width=520,
                 height=740,
                 resizable=True,
-                background_color="#0f1923",
+                background_color="#0b0e14",
             )
         except Exception as exc:
             with self._login_lock:
@@ -143,6 +159,7 @@ class DesktopApi:
                     pass
 
                 if captured_url:
+                    self._clear_caches()
                     self.auth_client.authenticate_with_redirect_url(captured_url)
                     self._notify_main("__onRiotLoginSuccess")
             except Exception as exc:
@@ -157,6 +174,7 @@ class DesktopApi:
     def submit_redirect_url(self, redirect_url: str) -> dict[str, Any]:
         try:
             tokens = self.auth_client.authenticate_with_redirect_url(redirect_url)
+            self._clear_caches()
             return {"ok": True, "puuid": tokens.puuid}
         except Exception as exc:
             return _error_response(exc)
@@ -164,70 +182,169 @@ class DesktopApi:
     def logout(self) -> dict[str, Any]:
         try:
             self.auth_client.clear_session()
+            self._clear_caches()
             return {"ok": True}
         except Exception as exc:
             return _error_response(exc)
 
-    def get_store_data(self) -> dict[str, Any]:
+    def _relocalize_store_snapshot(self, base_data: dict[str, Any]) -> dict[str, Any]:
+        """Re-localize cached store UUIDs using bulk weapons cache without hitting Riot APIs."""
+        data = copy.deepcopy(base_data)
+        weapons_cache = self.store_client._get_weapons_data()
+        skin_map = weapons_cache.get("skin_map", {}) if isinstance(weapons_cache, dict) else {}
+
+        for item in data.get("items") or []:
+            info = skin_map.get(str(item.get("uuid", "")).lower())
+            if info and info.get("skin"):
+                item["name"] = info["skin"]
+                if info.get("icon"):
+                    item["icon_url"] = info["icon"]
+
+        for item in data.get("night_market") or []:
+            info = skin_map.get(str(item.get("uuid", "")).lower())
+            if info and info.get("skin"):
+                item["name"] = info["skin"]
+                if info.get("icon"):
+                    item["icon_url"] = info["icon"]
+
+        bundle = data.get("bundle")
+        if bundle and bundle.get("uuid"):
+            try:
+                b_name, b_icon = self.store_client._get_bundle_details(bundle["uuid"])
+                if b_name:
+                    bundle["name"] = b_name
+                if b_icon:
+                    bundle["icon_url"] = b_icon
+            except Exception:
+                pass
+
+        return data
+
+    def get_store_data(self, force: bool = False) -> dict[str, Any]:
+        lang = self.settings.language
         try:
+            if not force and lang in self._store_cache:
+                return {"ok": True, "data": self._store_cache[lang], "cached": True}
+
+            if not force and self._last_store_data is not None:
+                localized = self._relocalize_store_snapshot(self._last_store_data)
+                self._store_cache[lang] = localized
+                return {"ok": True, "data": localized, "cached": True}
+
             result = self.store_client.fetch_daily_store()
             player_name = ""
             cached = self.auth_client._load_cached_tokens()
             if cached and cached.id_token:
                 player_name = self.store_client._decode_player_name(cached.id_token)
-            return {
-                "ok": True,
-                "data": {
-                    "player_name": player_name,
-                    "shard": result.shard,
-                    "remaining_seconds": result.remaining_seconds,
-                    "accessory_remaining_seconds": result.accessory_remaining_seconds,
-                    "items": [asdict(item) for item in result.items],
-                    "wallet": asdict(result.wallet) if result.wallet else None,
-                    "bundle": asdict(result.bundle) if result.bundle else None,
-                    "night_market": (
-                        [asdict(item) for item in result.night_market]
-                        if result.night_market is not None
-                        else None
-                    ),
-                    "accessory_store": (
-                        [asdict(item) for item in result.accessory_store]
-                        if result.accessory_store is not None
-                        else None
-                    ),
-                },
+            data = {
+                "player_name": player_name,
+                "shard": result.shard,
+                "remaining_seconds": result.remaining_seconds,
+                "accessory_remaining_seconds": result.accessory_remaining_seconds,
+                "items": [asdict(item) for item in result.items],
+                "wallet": asdict(result.wallet) if result.wallet else None,
+                "bundle": asdict(result.bundle) if result.bundle else None,
+                "night_market": (
+                    [asdict(item) for item in result.night_market]
+                    if result.night_market is not None
+                    else None
+                ),
+                "accessory_store": (
+                    [asdict(item) for item in result.accessory_store]
+                    if result.accessory_store is not None
+                    else None
+                ),
             }
+            self._store_cache.clear()
+            self._last_store_data = copy.deepcopy(data)
+            self._store_cache[lang] = data
+            return {"ok": True, "data": data, "cached": False}
         except Exception as exc:
             return _error_response(exc)
 
-    def get_loadout_data(self) -> dict[str, Any]:
+    def get_loadout_data(self, force: bool = False) -> dict[str, Any]:
+        lang = self.settings.language
         try:
+            if not force and lang in self._loadout_cache:
+                return {"ok": True, "data": self._loadout_cache[lang], "cached": True}
+
             result = self.store_client.fetch_player_loadout()
-            return {
-                "ok": True,
-                "data": asdict(result),
-            }
+            data = asdict(result)
+            if force:
+                self._loadout_cache.clear()
+            self._loadout_cache[lang] = data
+            return {"ok": True, "data": data, "cached": False}
         except Exception as exc:
             return _error_response(exc)
 
-    def get_collection_data(self) -> dict[str, Any]:
+    def _format_collection(self, grouped: dict[str, list[str]]) -> dict[str, Any]:
+        weapons = []
+        total_skins = 0
+        for weapon_name in sorted(grouped.keys()):
+            skins = sorted(grouped[weapon_name])
+            total_skins += len(skins)
+            weapons.append({"weapon": weapon_name, "skins": skins, "count": len(skins)})
+        return {"weapons": weapons, "total_skins": total_skins}
+
+    def get_collection_data(self, force: bool = False) -> dict[str, Any]:
+        lang = self.settings.language
         try:
-            grouped = self.store_client.fetch_owned_skins()
-            weapons = []
-            total_skins = 0
-            for weapon_name in sorted(grouped.keys()):
-                skins = sorted(grouped[weapon_name])
-                total_skins += len(skins)
-                weapons.append({"weapon": weapon_name, "skins": skins, "count": len(skins)})
-            return {
-                "ok": True,
-                "data": {
-                    "weapons": weapons,
-                    "total_skins": total_skins,
-                },
-            }
+            if not force and lang in self._collection_cache:
+                return {"ok": True, "data": self._collection_cache[lang], "cached": True}
+
+            if force or self._cached_owned_item_ids is None:
+                if force:
+                    self._collection_cache.clear()
+                item_ids = self.store_client.fetch_owned_skin_ids()
+                if isinstance(item_ids, list):
+                    self._cached_owned_item_ids = item_ids
+                    grouped = self.store_client.group_owned_skins(item_ids)
+                else:
+                    grouped = self.store_client.fetch_owned_skins()
+            else:
+                grouped = self.store_client.group_owned_skins(self._cached_owned_item_ids)
+
+            data = self._format_collection(grouped)
+            self._collection_cache[lang] = data
+            return {"ok": True, "data": data, "cached": not force and self._cached_owned_item_ids is not None}
         except Exception as exc:
             return _error_response(exc)
+
+    def read_clipboard_text(self) -> dict[str, Any]:
+        """Read plain text from the system clipboard for 1-click redirect URL pasting."""
+        try:
+            import tkinter as tk
+
+            root = tk.Tk()
+            root.withdraw()
+            try:
+                text = root.clipboard_get()
+            finally:
+                root.destroy()
+            return {"ok": True, "text": str(text)}
+        except Exception:
+            pass
+
+        try:
+            if sys.platform == "win32":
+                proc = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard"],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                    check=True,
+                )
+                return {"ok": True, "text": proc.stdout.strip()}
+            for cmd in (["wl-paste", "-n"], ["xclip", "-selection", "clipboard", "-o"]):
+                try:
+                    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=True)
+                    return {"ok": True, "text": proc.stdout.strip()}
+                except Exception:
+                    continue
+        except Exception as exc:
+            return _error_response(exc)
+
+        return {"ok": False, "code": "CLIPBOARD_EMPTY", "message": "Clipboard is empty."}
 
     def open_external_url(self, url: str) -> dict[str, Any]:
         parsed = urlparse(str(url or "").strip())
@@ -246,7 +363,7 @@ class DesktopApi:
     def open_data_folder(self) -> dict[str, Any]:
         try:
             if sys.platform == "win32":
-                os.startfile(str(self.data_dir))  # type: ignore[attr-defined]
+                os.startfile(str(self.data_dir))
             elif sys.platform == "darwin":
                 subprocess.Popen(["open", str(self.data_dir)])
             else:

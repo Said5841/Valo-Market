@@ -152,7 +152,8 @@ def test_get_loadout_and_collection_serialization(tmp_path: Path) -> None:
     assert loadout["data"]["account_level"] == 150
     assert loadout["data"]["guns"][0]["weapon_name"] == "Vandal"
 
-    store.fetch_owned_skins.return_value = {
+    store.fetch_owned_skin_ids.return_value = ["id-1", "id-2", "id-3"]
+    store.group_owned_skins.return_value = {
         "Vandal": ["Reaver Vandal", "Prime Vandal"],
         "Phantom": ["Oni Phantom"],
     }
@@ -161,6 +162,68 @@ def test_get_loadout_and_collection_serialization(tmp_path: Path) -> None:
     assert col["data"]["total_skins"] == 3
     assert [w["weapon"] for w in col["data"]["weapons"]] == ["Phantom", "Vandal"]
     assert col["data"]["weapons"][1]["skins"] == ["Prime Vandal", "Reaver Vandal"]
+
+
+def test_store_cache_and_instant_language_relocalization(tmp_path: Path) -> None:
+    api, _, store = _make_api(tmp_path)
+    store.fetch_daily_store.return_value = StoreResult(
+        items=[StoreItem(uuid="vandal-1", name="Yağmacı Vandal", icon_url="https://img/tr.png", price=1775)],
+        remaining_seconds=3600,
+        wallet=WalletInfo(vp=1000, radianite=20, kingdom_credits=3000),
+        bundle=BundleInfo(uuid="bundle-1", name="Türkçe Paket", icon_url="https://img/b.png", price=5100, remaining_seconds=7200),
+        shard="eu",
+    )
+    store._get_weapons_data.return_value = {
+        "weapon_map": {},
+        "skin_map": {"vandal-1": {"skin": "Reaver Vandal", "icon": "https://img/en.png"}},
+    }
+    store._get_bundle_details.return_value = ("English Bundle", "https://img/b-en.png")
+
+    first = api.get_store_data(force=False)
+    second = api.get_store_data(force=False)
+    assert first["ok"] is True
+    assert second["cached"] is True
+    assert store.fetch_daily_store.call_count == 1
+
+    # Switching language re-localizes locally without calling fetch_daily_store again
+    api.set_language("en")
+    en_res = api.get_store_data(force=False)
+    assert en_res["ok"] is True
+    assert store.fetch_daily_store.call_count == 1
+    assert en_res["data"]["items"][0]["name"] == "Reaver Vandal"
+    assert en_res["data"]["bundle"]["name"] == "English Bundle"
+
+    # Force refresh hits Riot store again
+    forced = api.get_store_data(force=True)
+    assert forced["ok"] is True
+    assert forced["cached"] is False
+    assert store.fetch_daily_store.call_count == 2
+
+
+def test_collection_cache_and_logout_clears_caches(tmp_path: Path) -> None:
+    api, _, store = _make_api(tmp_path)
+    store.fetch_owned_skin_ids.return_value = ["s1", "s2"]
+    store.group_owned_skins.side_effect = [
+        {"Vandal": ["Yağmacı Vandal", "Asil Vandal"]},
+        {"Vandal": ["Reaver Vandal", "Prime Vandal"]},
+    ]
+
+    first = api.get_collection_data(force=False)
+    assert first["ok"] is True
+    assert store.fetch_owned_skin_ids.call_count == 1
+
+    # Switch language -> re-maps cached item IDs without calling Riot API
+    api.set_language("en")
+    second = api.get_collection_data(force=False)
+    assert second["ok"] is True
+    assert store.fetch_owned_skin_ids.call_count == 1
+    assert second["data"]["weapons"][0]["skins"] == ["Prime Vandal", "Reaver Vandal"]
+
+    # Logout clears caches
+    api.logout()
+    assert api._cached_owned_item_ids is None
+    assert api._store_cache == {}
+    assert api._collection_cache == {}
 
 
 def test_error_mapping(tmp_path: Path) -> None:
