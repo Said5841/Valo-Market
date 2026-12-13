@@ -1,0 +1,219 @@
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+
+from desktop.bridge import DesktopApi
+from desktop.settings import (
+    DEFAULT_LANGUAGE,
+    SUPPORTED_DESKTOP_LANGUAGES,
+    DesktopSettings,
+    get_app_data_dir,
+    load_settings,
+    save_settings,
+)
+from riot_auth import RiotAuthError, RiotTokens
+from valorant_store import (
+    AccessoryItem,
+    BundleInfo,
+    EquippedGun,
+    NightMarketItem,
+    PlayerLoadoutResult,
+    StoreItem,
+    StoreResult,
+    WalletInfo,
+)
+
+
+def _make_api(tmp_path: Path) -> tuple[DesktopApi, MagicMock, MagicMock]:
+    auth = MagicMock()
+    auth.has_saved_tokens.return_value = True
+    auth.get_browser_auth_url.return_value = "https://auth.riotgames.com/authorize?test=1"
+    auth._load_cached_tokens.return_value = None
+
+    store = MagicMock()
+    store.language = "tr-TR"
+    api = DesktopApi(data_dir=tmp_path, auth_client=auth, store_client=store)
+    return api, auth, store
+
+
+def test_settings_defaults_and_persistence(tmp_path: Path) -> None:
+    assert load_settings(tmp_path).language == DEFAULT_LANGUAGE
+    saved = save_settings(DesktopSettings(language="en"), tmp_path)
+    assert saved.exists()
+    assert load_settings(tmp_path).language == "en"
+    assert load_settings(tmp_path).api_language == "en-US"
+
+
+def test_settings_recovers_from_invalid_json_and_language(tmp_path: Path) -> None:
+    (tmp_path / "settings.json").write_text("{broken", encoding="utf-8")
+    assert load_settings(tmp_path).language == DEFAULT_LANGUAGE
+
+    (tmp_path / "settings.json").write_text('{"language": "jp"}', encoding="utf-8")
+    assert load_settings(tmp_path).language == DEFAULT_LANGUAGE
+
+
+def test_app_data_dir_env_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target = tmp_path / "custom_data"
+    monkeypatch.setenv("VALO_MARKET_DATA_DIR", str(target))
+    resolved = get_app_data_dir()
+    assert resolved == target
+    assert target.exists()
+
+
+def test_initial_state_and_language_switch(tmp_path: Path) -> None:
+    api, auth, store = _make_api(tmp_path)
+    state = api.get_initial_state()
+    assert state["ok"] is True
+    assert state["authenticated"] is True
+    assert state["language"] == "tr"
+    assert state["auth_url"].startswith("https://auth.riotgames.com/")
+
+    res = api.set_language("de")
+    assert res == {"ok": True, "language": "de", "api_language": "de-DE"}
+    assert store.language == "de-DE"
+    assert load_settings(tmp_path).language == "de"
+
+    fallback = api.set_language("unknown")
+    assert fallback["language"] == DEFAULT_LANGUAGE
+    auth.has_saved_tokens.assert_called_once()
+
+
+def test_submit_redirect_url_and_logout(tmp_path: Path) -> None:
+    api, auth, _ = _make_api(tmp_path)
+    auth.authenticate_with_redirect_url.return_value = RiotTokens("a", "b", "c", "puuid-123")
+    res = api.submit_redirect_url("https://playvalorant.com/opt_in#access_token=a&id_token=b")
+    assert res == {"ok": True, "puuid": "puuid-123"}
+
+    auth.authenticate_with_redirect_url.side_effect = RiotAuthError("Invalid link")
+    err = api.submit_redirect_url("bad")
+    assert err["ok"] is False
+    assert err["code"] == "AUTH_EXPIRED"
+
+    assert api.logout() == {"ok": True}
+    auth.clear_session.assert_called_once()
+
+
+def test_get_store_data_serialization(tmp_path: Path) -> None:
+    api, auth, store = _make_api(tmp_path)
+    auth._load_cached_tokens.return_value = RiotTokens("a", "id-tok", "e", "p")
+    store._decode_player_name.return_value = "Player#EUW"
+    store.fetch_daily_store.return_value = StoreResult(
+        items=[StoreItem(uuid="1", name="Reaver Vandal", icon_url="https://img/1.png", price=1775)],
+        remaining_seconds=3600,
+        wallet=WalletInfo(vp=2000, radianite=80, kingdom_credits=5000),
+        bundle=BundleInfo(uuid="b1", name="Prime", icon_url="https://img/b.png", price=7100, remaining_seconds=7200),
+        night_market=[
+            NightMarketItem(
+                uuid="nm1",
+                name="Oni Phantom",
+                icon_url="https://img/nm.png",
+                original_price=1775,
+                discounted_price=1242,
+                discount_percent=30,
+            )
+        ],
+        accessory_store=[
+            AccessoryItem(uuid="a1", name="Card", item_type_name="Player Card", icon_url="https://img/a.png", price=4000)
+        ],
+        accessory_remaining_seconds=10000,
+        shard="eu",
+    )
+
+    res = api.get_store_data()
+    assert res["ok"] is True
+    data = res["data"]
+    assert data["player_name"] == "Player#EUW"
+    assert data["shard"] == "eu"
+    assert data["wallet"]["vp"] == 2000
+    assert data["items"][0]["price"] == 1775
+    assert data["bundle"]["name"] == "Prime"
+    assert data["night_market"][0]["discount_percent"] == 30
+    assert data["accessory_store"][0]["price"] == 4000
+
+
+def test_get_loadout_and_collection_serialization(tmp_path: Path) -> None:
+    api, _, store = _make_api(tmp_path)
+    store.fetch_player_loadout.return_value = PlayerLoadoutResult(
+        player_name="Player#TR1",
+        account_level=150,
+        player_card_name="Test Card",
+        player_card_image="https://img/card.png",
+        player_title="Legend",
+        guns=[EquippedGun(weapon_name="Vandal", category="Rifle", skin_name="Prime Vandal", icon_url="https://img/v.png", charm_name="Gold")],
+        total_owned_skins=42,
+        shard="eu",
+    )
+    loadout = api.get_loadout_data()
+    assert loadout["ok"] is True
+    assert loadout["data"]["account_level"] == 150
+    assert loadout["data"]["guns"][0]["weapon_name"] == "Vandal"
+
+    store.fetch_owned_skins.return_value = {
+        "Vandal": ["Reaver Vandal", "Prime Vandal"],
+        "Phantom": ["Oni Phantom"],
+    }
+    col = api.get_collection_data()
+    assert col["ok"] is True
+    assert col["data"]["total_skins"] == 3
+    assert [w["weapon"] for w in col["data"]["weapons"]] == ["Phantom", "Vandal"]
+    assert col["data"]["weapons"][1]["skins"] == ["Prime Vandal", "Reaver Vandal"]
+
+
+def test_error_mapping(tmp_path: Path) -> None:
+    api, _, store = _make_api(tmp_path)
+
+    store.fetch_daily_store.side_effect = RiotAuthError("expired")
+    assert api.get_store_data()["code"] == "AUTH_EXPIRED"
+
+    store.fetch_daily_store.side_effect = RuntimeError("Bu hesapta Valorant mağazası bulunamadı (HTTP 404).")
+    assert api.get_store_data()["code"] == "NO_PROFILE"
+
+    store.fetch_daily_store.side_effect = RuntimeError("Unexpected failure")
+    assert api.get_store_data()["code"] == "ERROR"
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        "file:///etc/passwd",
+        "javascript:alert(1)",
+        "http://example.com",
+        "not-a-url",
+        "",
+    ],
+)
+def test_open_external_url_blocks_unsafe_schemes(tmp_path: Path, bad_url: str) -> None:
+    api, _, _ = _make_api(tmp_path)
+    res = api.open_external_url(bad_url)
+    assert res["ok"] is False
+    assert res["code"] == "INVALID_URL"
+
+
+def test_open_external_url_allows_https(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    api, _, _ = _make_api(tmp_path)
+    opened: list[str] = []
+    monkeypatch.setattr("desktop.bridge.webbrowser.open", lambda url: opened.append(url))
+    res = api.open_external_url("https://github.com/Said5841/Valo-Market")
+    assert res == {"ok": True}
+    assert opened == ["https://github.com/Said5841/Valo-Market"]
+
+
+def test_desktop_i18n_js_key_parity() -> None:
+    js_path = Path(__file__).resolve().parent.parent / "desktop" / "ui" / "i18n.js"
+    content = js_path.read_text(encoding="utf-8")
+
+    lang_blocks: dict[str, set[str]] = {}
+    for lang in SUPPORTED_DESKTOP_LANGUAGES:
+        match = re.search(rf"\b{lang}:\s*\{{(.*?)\n  \}}", content, re.DOTALL)
+        assert match is not None, f"Language block '{lang}' not found in desktop/ui/i18n.js"
+        keys = set(re.findall(r"^\s*([a-z0-9_]+):", match.group(1), re.MULTILINE))
+        assert len(keys) > 20, f"Too few keys parsed for '{lang}'"
+        lang_blocks[lang] = keys
+
+    base_keys = lang_blocks[DEFAULT_LANGUAGE]
+    for lang, keys in lang_blocks.items():
+        assert keys == base_keys, f"Key mismatch in desktop/ui/i18n.js for '{lang}': diff={keys ^ base_keys}"

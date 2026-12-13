@@ -23,6 +23,24 @@ Bilgisayarda Valorant istemcisinin açık olmasına gerek kalmadan, Riot Sign-On
 ### 🚀 Özellikler
 
 - **Çoklu Dil Desteği:** Türkçe (`tr`), English (`en`), Español (`es`) ve Deutsch (`de`). Kullanıcı `/dil` komutuyla dilini anında değiştirebilir; klavye menüleri, Valorant API silah adları ve komut listesi seçilen dile göre otomatik uyarlanır.
+
+### 🖥️ Masaüstü Uygulaması (Windows & Linux)
+
+Telegram botu, Docker veya Python kurmadan doğrudan bilgisayarınızda kullanabileceğiniz grafik arayüzlü masaüstü uygulaması:
+
+- **İndirme:** En güncel `Valo-Market-Windows-x64.exe` (Windows) veya `Valo-Market-Linux-x64` (Linux) dosyasını [Releases](https://github.com/Said5841/Valo-Market/releases/latest) sayfasından indirin. (`SHA256SUMS.txt` ile dosya bütünlüğünü doğrulayabilirsiniz.)
+- **Windows:** `.exe` dosyasını çift tıklayıp çalıştırın. *(Kod imzalama sertifikası olmadığı için ilk açılışta SmartScreen uyarısı çıkarsa **Ek bilgi → Yine de çalıştır** seçin.)*
+- **Linux:** WebKitGTK kurulu olduğundan emin olun (`sudo apt install libwebkit2gtk-4.1-0 gir1.2-webkit2-4.1`), ardından:
+  ```bash
+  chmod +x Valo-Market-Linux-x64
+  ./Valo-Market-Linux-x64
+  ```
+- **Kaynaktan çalıştırma / derleme:**
+  ```bash
+  pip install -r desktop/requirements-desktop.txt
+  python desktop/app.py          # Doğrudan çalıştır
+  python desktop/build_desktop.py # Tek dosya binary üret
+  ```
 - **Çoklu Kullanıcı Mimarisi:** Her kullanıcı `/token` komutuyla kendi Riot hesabını bağlayabilir. Oturumlar `data/users/<chat_id>/` altında tamamen izole saklanır.
 - **Şifresiz Tarayıcı Girişi (`/token`):** Riot şifrenizi bota yazmanıza gerek kalmadan resmi Riot giriş sayfası üzerinden yönlendirme linki ile güvenli oturum açılır.
 - **Cloudflare & WAF Bypass:** `curl_cffi` (`impersonate="chrome120"`) ile TLS parmak izi ve HTTP/2 denetimlerini aşar.
@@ -85,6 +103,24 @@ A multi-user and multilingual Telegram bot that interacts with the Riot Sign-On 
 ### 🚀 Features
 
 - **Multilingual Support:** English (`en`), Turkish (`tr`), Spanish (`es`), and German (`de`). Users can switch languages instantly with `/language`; menus, Valorant API skin names, and commands adapt dynamically.
+
+### 🖥️ Desktop App (Windows & Linux)
+
+Use Valo-Market directly on your computer with zero Telegram, Docker, or Python setup:
+
+- **Download:** Grab `Valo-Market-Windows-x64.exe` (Windows) or `Valo-Market-Linux-x64` (Linux) from the [latest release](https://github.com/Said5841/Valo-Market/releases/latest). Verify integrity with `SHA256SUMS.txt`.
+- **Windows:** Run the `.exe` directly. *(Because open-source releases are unsigned, SmartScreen may warn on first launch — click **More info → Run anyway**.)*
+- **Linux:** Ensure WebKitGTK is installed (`sudo apt install libwebkit2gtk-4.1-0 gir1.2-webkit2-4.1`), then:
+  ```bash
+  chmod +x Valo-Market-Linux-x64
+  ./Valo-Market-Linux-x64
+  ```
+- **Run / build from source:**
+  ```bash
+  pip install -r desktop/requirements-desktop.txt
+  python desktop/app.py           # Run from source
+  python desktop/build_desktop.py # Build standalone binary
+  ```
 - **Multi-User Architecture:** Each user can link their own Riot account via `/token`. Sessions are strictly isolated under `data/users/<chat_id>/`.
 - **Passwordless Browser Authentication (`/token`):** No need to enter credentials into the bot. Log in via official Riot website and paste the redirect URL.
 - **Cloudflare & Anti-Bot Bypass:** Uses `curl_cffi` (`impersonate="chrome120"`) to replicate authentic TLS client fingerprints.

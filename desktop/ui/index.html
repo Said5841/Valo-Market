@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Valo-Market</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Auth Overlay -->
+  <section id="auth-screen" class="auth-screen hidden">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-mark">VM</div>
+        <div>
+          <div class="brand-name">Valo-Market</div>
+          <div class="brand-sub" data-i18n="brand_sub">Desktop</div>
+        </div>
+      </div>
+      <span class="auth-badge" data-i18n="auth_badge">PASSWORDLESS RIOT SIGN-ON</span>
+      <h1 data-i18n="auth_title">Check Your Valorant Store Instantly</h1>
+      <p data-i18n="auth_desc">Sign in via official Riot Sign-On.</p>
+      <button id="btn-login-riot" class="btn btn-primary btn-lg" type="button">
+        <span data-i18n="btn_login_riot">Sign in with Riot</span>
+      </button>
+
+      <details class="manual-auth">
+        <summary data-i18n="auth_manual_toggle">Fallback: Paste redirect URL</summary>
+        <div class="manual-auth-body">
+          <p class="manual-hint" data-i18n="auth_manual_hint"></p>
+          <button id="btn-open-auth-browser" class="btn btn-sm" type="button" data-i18n="btn_open_external">Open in Browser</button>
+          <input id="manual-url-input" class="input" type="text" data-i18n-placeholder="auth_url_placeholder" placeholder="https://playvalorant.com/opt_in#access_token=...">
+          <button id="btn-submit-manual-url" class="btn btn-sm btn-primary" type="button" data-i18n="btn_submit_url">Submit URL</button>
+        </div>
+      </details>
+
+      <div class="auth-lang-row">
+        <button class="lang-pill" data-lang="tr" type="button">TR</button>
+        <button class="lang-pill" data-lang="en" type="button">EN</button>
+        <button class="lang-pill" data-lang="es" type="button">ES</button>
+        <button class="lang-pill" data-lang="de" type="button">DE</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main App Shell -->
+  <div id="app-shell" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">VM</div>
+        <div>
+          <div class="brand-name">Valo-Market</div>
+          <div class="brand-sub" data-i18n="brand_sub">Desktop</div>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-item active" data-view="store" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+          <span data-i18n="nav_store">Daily Store</span>
+        </button>
+        <button class="nav-item" data-view="night-market" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          <span data-i18n="nav_night_market">Night Market</span>
+        </button>
+        <button class="nav-item" data-view="accessories" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          <span data-i18n="nav_accessories">Accessories</span>
+        </button>
+        <button class="nav-item" data-view="loadout" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          <span data-i18n="nav_loadout">Loadout &amp; Profile</span>
+        </button>
+        <button class="nav-item" data-view="collection" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+          <span data-i18n="nav_collection">Collection</span>
+        </button>
+        <button class="nav-item" data-view="settings" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span data-i18n="nav_settings">Settings</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="lang-pills">
+          <button class="lang-pill" data-lang="tr" type="button">TR</button>
+          <button class="lang-pill" data-lang="en" type="button">EN</button>
+          <button class="lang-pill" data-lang="es" type="button">ES</button>
+          <button class="lang-pill" data-lang="de" type="button">DE</button>
+        </div>
+        <div class="session-status">
+          <span id="status-dot" class="status-dot"></span>
+          <span id="session-label" data-i18n="session_disconnected">Not signed in</span>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <div class="player-chip">
+          <span id="topbar-player" class="player-id">—</span>
+          <span id="topbar-shard" class="shard-badge hidden">EU</span>
+        </div>
+        <div class="topbar-right">
+          <div class="wallet-bar">
+            <div class="wallet-pill vp"><span class="tag">VP</span><span id="wallet-vp">—</span></div>
+            <div class="wallet-pill rp"><span class="tag">RP</span><span id="wallet-rp">—</span></div>
+            <div class="wallet-pill kc"><span class="tag">KC</span><span id="wallet-kc">—</span></div>
+          </div>
+          <button id="btn-refresh" class="btn btn-sm" type="button" data-i18n="btn_refresh">Refresh</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <div id="error-banner" class="error-banner hidden">
+          <span id="error-text"></span>
+          <button id="btn-error-relogin" class="btn btn-sm btn-primary hidden" type="button" data-i18n="btn_relogin">Sign In Again</button>
+        </div>
+
+        <!-- Daily Store View -->
+        <section id="view-store" class="view">
+          <div class="view-header">
+            <div>
+              <h2 data-i18n="store_title">Daily Store</h2>
+              <p class="view-subtitle" data-i18n="store_subtitle"></p>
+            </div>
+            <div class="timer-pill">
+              <span data-i18n="reset_in">Resets in:</span>
+              <strong id="store-timer">—</strong>
+            </div>
+          </div>
+          <div id="bundle-container"></div>
+          <div id="store-grid" class="store-grid"></div>
+        </section>
+
+        <!-- Night Market View -->
+        <section id="view-night-market" class="view hidden">
+          <div class="view-header">
+            <div>
+              <h2 data-i18n="night_market_title">Night Market</h2>
+              <p class="view-subtitle" data-i18n="night_market_subtitle"></p>
+            </div>
+          </div>
+          <div id="night-market-container"></div>
+        </section>
+
+        <!-- Accessories View -->
+        <section id="view-accessories" class="view hidden">
+          <div class="view-header">
+            <div>
+              <h2 data-i18n="accessories_title">Accessory Store</h2>
+              <p class="view-subtitle" data-i18n="accessories_subtitle"></p>
+            </div>
+            <div class="timer-pill">
+              <span data-i18n="reset_in">Resets in:</span>
+              <strong id="accessory-timer">—</strong>
+            </div>
+          </div>
+          <div id="accessory-container"></div>
+        </section>
+
+        <!-- Loadout View -->
+        <section id="view-loadout" class="view hidden">
+          <div class="view-header">
+            <div>
+              <h2 data-i18n="loadout_title">Loadout &amp; Profile</h2>
+              <p class="view-subtitle" data-i18n="loadout_subtitle"></p>
+            </div>
+          </div>
+          <div id="loadout-container"></div>
+        </section>
+
+        <!-- Collection View -->
+        <section id="view-collection" class="view hidden">
+          <div class="view-header">
+            <div>
+              <h2 data-i18n="collection_title">Skin Collection</h2>
+              <p class="view-subtitle" data-i18n="collection_subtitle"></p>
+            </div>
+          </div>
+          <div class="collection-toolbar">
+            <input id="collection-search" class="input" type="search" data-i18n-placeholder="search_placeholder" placeholder="Search skins or weapons...">
+            <div id="collection-filters" class="filter-pills"></div>
+          </div>
+          <div id="collection-container"></div>
+        </section>
+
+        <!-- Settings View -->
+        <section id="view-settings" class="view hidden">
+          <div class="view-header">
+            <div>
+              <h2 data-i18n="settings_title">Settings</h2>
+              <p class="view-subtitle" data-i18n="settings_subtitle"></p>
+            </div>
+          </div>
+          <div class="settings-grid">
+            <div class="settings-card">
+              <h3 data-i18n="settings_lang_title">Language</h3>
+              <p data-i18n="settings_lang_desc"></p>
+              <div class="lang-pills">
+                <button class="lang-pill" data-lang="tr" type="button">TR</button>
+                <button class="lang-pill" data-lang="en" type="button">EN</button>
+                <button class="lang-pill" data-lang="es" type="button">ES</button>
+                <button class="lang-pill" data-lang="de" type="button">DE</button>
+              </div>
+            </div>
+            <div class="settings-card">
+              <h3 data-i18n="settings_session_title">Riot Session</h3>
+              <p data-i18n="settings_session_desc"></p>
+              <div class="settings-actions">
+                <button id="btn-open-data-dir" class="btn btn-sm" type="button" data-i18n="btn_open_data_dir">Open Data Folder</button>
+                <button id="btn-logout" class="btn btn-sm btn-primary" type="button" data-i18n="btn_logout">Sign Out</button>
+              </div>
+            </div>
+            <div class="settings-card">
+              <h3 data-i18n="settings_about_title">About</h3>
+              <div class="kv-row">
+                <span data-i18n="settings_version">Version</span>
+                <code id="about-version">1.1.0</code>
+              </div>
+              <div class="kv-row">
+                <span data-i18n="settings_data_dir">Data Folder</span>
+                <code id="about-data-dir">—</code>
+              </div>
+              <div class="settings-actions">
+                <button id="btn-open-github" class="btn btn-sm" type="button" data-i18n="btn_open_github">GitHub Repository</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="i18n.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
