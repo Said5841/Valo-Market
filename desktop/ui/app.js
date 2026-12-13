@@ -1,6 +1,7 @@
 (() => {
   const state = {
     lang: "tr",
+    theme: "dark",
     view: "store",
     authUrl: "",
     authenticated: false,
@@ -29,6 +30,48 @@
     toast.classList.add("show");
     clearTimeout(toast._hideTimer);
     toast._hideTimer = setTimeout(() => toast.classList.remove("show"), 2600);
+  }
+
+  function applyTheme(theme) {
+    state.theme = theme === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", state.theme);
+    const isLight = state.theme === "light";
+    document.querySelectorAll(".icon-sun").forEach((n) => n.classList.toggle("hidden", isLight));
+    document.querySelectorAll(".icon-moon").forEach((n) => n.classList.toggle("hidden", !isLight));
+    const sidebarLabel = el("sidebar-theme-label");
+    if (sidebarLabel) sidebarLabel.textContent = isLight ? t("theme_dark") : t("theme_light");
+    document.querySelectorAll(".theme-pill").forEach((pill) => {
+      pill.classList.toggle("active", pill.getAttribute("data-theme-choice") === state.theme);
+    });
+  }
+
+  async function setTheme(theme) {
+    const next = theme === "light" ? "light" : "dark";
+    if (next === state.theme) return;
+    applyTheme(next);
+    try {
+      await window.pywebview.api.set_theme(next);
+    } catch (err) {
+      showError({ message: err?.message || String(err) });
+    }
+  }
+
+  function setAuthLoading(active) {
+    el("auth-loading").classList.toggle("hidden", !active);
+    ["btn-open-auth-browser", "btn-submit-manual-url", "btn-paste-connect", "btn-login-riot", "manual-url-input"].forEach((id) => {
+      const node = el(id);
+      if (node) node.disabled = active;
+    });
+  }
+
+  function showAuthError(message) {
+    const box = el("auth-error");
+    if (!message) {
+      box.classList.add("hidden");
+      return;
+    }
+    el("auth-error-text").textContent = message;
+    box.classList.remove("hidden");
   }
 
   function setRefreshing(active) {
@@ -73,6 +116,7 @@
     document.querySelectorAll(".lang-pill").forEach((pill) => {
       pill.classList.toggle("active", pill.getAttribute("data-lang") === state.lang);
     });
+    applyTheme(state.theme);
     updateSessionIndicator();
     if (state.storeData) renderStoreViews();
     if (state.loadoutData) renderLoadout();
@@ -107,8 +151,7 @@
   }
 
   function renderSkeletons(targetId, count = 4) {
-    const container = el(targetId);
-    container.innerHTML = Array.from({ length: count })
+    el(targetId).innerHTML = Array.from({ length: count })
       .map(() => '<div class="skeleton"></div>')
       .join("");
   }
@@ -155,7 +198,7 @@
             </div>
             <div class="bundle-meta">
               <div class="price-tag">${fmtNum(data.bundle.price)} <span class="unit">VP</span></div>
-              <div style="font-size:12px;color:#8b95a7;margin-top:2px;">
+              <div style="font-size:12px;opacity:0.8;margin-top:2px;">
                 <span id="bundle-timer">${formatDuration(state.bundleRemaining)}</span>
               </div>
             </div>
@@ -232,10 +275,7 @@
         )
         .join("")}</div>`;
     } else {
-      accContainer.innerHTML = `
-        <div class="empty-state">
-          <p>${escapeHtml(t("accessories_empty"))}</p>
-        </div>`;
+      accContainer.innerHTML = `<div class="empty-state"><p>${escapeHtml(t("accessories_empty"))}</p></div>`;
     }
   }
 
@@ -262,7 +302,7 @@
         ${data.player_card_image ? `<img class="profile-card-img" src="${escapeHtml(data.player_card_image)}" alt="">` : ""}
         <div>
           <h3>${escapeHtml(data.player_name)}</h3>
-          ${data.player_title ? `<div style="color:#8b95a7;font-size:12.5px;">${escapeHtml(data.player_title)}</div>` : ""}
+          ${data.player_title ? `<div style="color:var(--muted);font-size:12.5px;">${escapeHtml(data.player_title)}</div>` : ""}
           <div class="profile-stats">
             <span class="stat-chip">${escapeHtml(t("label_level"))}<strong>${fmtNum(data.account_level)}</strong></span>
             <span class="stat-chip">${escapeHtml(t("label_owned_skins"))}<strong>${fmtNum(data.total_owned_skins)}</strong></span>
@@ -343,6 +383,8 @@
         state.accessoryRemaining = res.data.accessory_remaining_seconds || 0;
       }
       renderStoreViews();
+    } catch (err) {
+      showError({ message: err?.message || t("error_generic") });
     } finally {
       if (showSpin) setRefreshing(false);
     }
@@ -366,6 +408,8 @@
       state.loadoutData = res.data;
       state.staleTabs.loadout = false;
       renderLoadout();
+    } catch (err) {
+      showError({ message: err?.message || t("error_generic") });
     } finally {
       if (showSpin) setRefreshing(false);
     }
@@ -389,6 +433,8 @@
       state.collectionData = res.data;
       state.staleTabs.collection = false;
       renderCollection();
+    } catch (err) {
+      showError({ message: err?.message || t("error_generic") });
     } finally {
       if (showSpin) setRefreshing(false);
     }
@@ -413,40 +459,51 @@
 
   async function changeLanguage(lang) {
     if (!lang || lang === state.lang) return;
-    const res = await window.pywebview.api.set_language(lang);
-    if (!res.ok) return;
-    state.lang = res.language;
-    // Instant UI update without wiping existing screen data or showing skeletons
-    applyTranslations();
-    state.staleTabs = { store: true, loadout: true, collection: true };
-    if (!state.authenticated) return;
+    try {
+      const res = await window.pywebview.api.set_language(lang);
+      if (!res.ok) {
+        showError(res);
+        return;
+      }
+      state.lang = res.language;
+      applyTranslations();
+      state.staleTabs = { store: true, loadout: true, collection: true };
+      if (!state.authenticated) return;
 
-    // Only re-localize the currently visible tab (uses backend per-language cache / local catalog)
-    if (state.view === "loadout") {
-      await loadLoadout(false, true);
-    } else if (state.view === "collection") {
-      await loadCollection(false, true);
-    } else {
-      await loadStore(false, true);
+      if (state.view === "loadout") await loadLoadout(false, true);
+      else if (state.view === "collection") await loadCollection(false, true);
+      else await loadStore(false, true);
+    } catch (err) {
+      showError({ message: err?.message || t("error_generic") });
     }
   }
 
   async function submitRedirectUrl(rawUrl) {
     const url = String(rawUrl || "").trim();
-    if (!url) {
-      showToast(t("clipboard_empty"));
+    if (!url || !url.includes("access_token=")) {
+      showAuthError(t("auth_invalid_url"));
       return;
     }
-    const res = await window.pywebview.api.submit_redirect_url(url);
-    if (!res.ok) {
-      showToast(res.message || t("error_generic"));
-      return;
+    showAuthError("");
+    setAuthLoading(true);
+    try {
+      const res = await window.pywebview.api.submit_redirect_url(url);
+      if (!res.ok) {
+        showAuthError(res.message || t("error_generic"));
+        return;
+      }
+      el("manual-url-input").value = "";
+      await window.__onRiotLoginSuccess();
+    } catch (err) {
+      showAuthError(err?.message || t("error_generic"));
+    } finally {
+      setAuthLoading(false);
     }
-    el("manual-url-input").value = "";
-    await window.__onRiotLoginSuccess();
   }
 
   window.__onRiotLoginSuccess = async () => {
+    setAuthLoading(false);
+    showAuthError("");
     state.authenticated = true;
     state.storeData = null;
     state.loadoutData = null;
@@ -459,7 +516,8 @@
   };
 
   window.__onRiotLoginError = (message) => {
-    showToast(message || t("error_generic"));
+    setAuthLoading(false);
+    showAuthError(message || t("error_generic"));
   };
 
   function bindEvents() {
@@ -471,6 +529,15 @@
       pill.addEventListener("click", () => changeLanguage(pill.getAttribute("data-lang")));
     });
 
+    el("btn-theme-auth").addEventListener("click", () => setTheme(state.theme === "dark" ? "light" : "dark"));
+    el("btn-theme-sidebar").addEventListener("click", () => setTheme(state.theme === "dark" ? "light" : "dark"));
+    document.querySelectorAll(".theme-pill").forEach((pill) => {
+      pill.addEventListener("click", () => setTheme(pill.getAttribute("data-theme-choice")));
+    });
+
+    el("btn-auth-error-dismiss").addEventListener("click", () => showAuthError(""));
+    el("btn-error-dismiss").addEventListener("click", () => showError(null));
+
     el("btn-refresh").addEventListener("click", () => {
       if (state.view === "loadout") loadLoadout(true, false);
       else if (state.view === "collection") loadCollection(true, false);
@@ -478,70 +545,108 @@
     });
 
     el("btn-login-riot").addEventListener("click", async () => {
-      showToast(t("auth_opening"));
-      const res = await window.pywebview.api.open_riot_login();
-      if (!res.ok) showToast(res.message || t("error_generic"));
+      showAuthError("");
+      setAuthLoading(true);
+      try {
+        const res = await window.pywebview.api.open_riot_login();
+        if (!res.ok) {
+          setAuthLoading(false);
+          showAuthError(res.message || t("error_generic"));
+          return;
+        }
+        showToast(t("auth_opening"));
+        setAuthLoading(false);
+      } catch (err) {
+        setAuthLoading(false);
+        showAuthError(err?.message || t("error_generic"));
+      }
     });
 
     el("btn-error-relogin").addEventListener("click", async () => {
-      showToast(t("auth_opening"));
-      const res = await window.pywebview.api.open_riot_login();
-      if (!res.ok) showToast(res.message || t("error_generic"));
+      try {
+        const res = await window.pywebview.api.open_riot_login();
+        if (!res.ok) showError(res);
+      } catch (err) {
+        showError({ message: err?.message || t("error_generic") });
+      }
     });
 
-    el("btn-open-auth-browser").addEventListener("click", () => {
-      if (state.authUrl) window.pywebview.api.open_external_url(state.authUrl);
+    el("btn-open-auth-browser").addEventListener("click", async () => {
+      showAuthError("");
+      try {
+        if (state.authUrl) {
+          const res = await window.pywebview.api.open_external_url(state.authUrl);
+          if (!res.ok) showAuthError(res.message || t("error_generic"));
+        }
+      } catch (err) {
+        showAuthError(err?.message || t("error_generic"));
+      }
     });
 
     el("btn-submit-manual-url").addEventListener("click", () => {
       submitRedirectUrl(el("manual-url-input").value);
     });
 
+    // Native clipboard read ONLY (zero WebView permission prompt, zero CMD flash)
     el("btn-paste-connect").addEventListener("click", async () => {
-      let clipText = "";
+      showAuthError("");
       try {
-        if (navigator.clipboard && navigator.clipboard.readText) {
-          clipText = await navigator.clipboard.readText();
-        }
-      } catch {
-        clipText = "";
-      }
-      if (!clipText) {
         const clipRes = await window.pywebview.api.read_clipboard_text();
-        if (clipRes && clipRes.ok) clipText = clipRes.text || "";
+        if (!clipRes || !clipRes.ok) {
+          showAuthError(clipRes?.message || t("clipboard_empty"));
+          return;
+        }
+        const clipText = String(clipRes.text || "").trim();
+        if (!clipText || !clipText.includes("access_token=")) {
+          showAuthError(t("clipboard_empty"));
+          return;
+        }
+        el("manual-url-input").value = clipText;
+        await submitRedirectUrl(clipText);
+      } catch (err) {
+        showAuthError(err?.message || t("clipboard_empty"));
       }
-      clipText = String(clipText || "").trim();
-      if (!clipText || !clipText.includes("access_token=")) {
-        showToast(t("clipboard_empty"));
-        return;
-      }
-      el("manual-url-input").value = clipText;
-      await submitRedirectUrl(clipText);
     });
 
     el("btn-logout").addEventListener("click", async () => {
-      await window.pywebview.api.logout();
-      state.authenticated = false;
-      state.storeData = null;
-      state.loadoutData = null;
-      state.collectionData = null;
-      state.staleTabs = { store: false, loadout: false, collection: false };
-      el("topbar-player").textContent = "—";
-      el("topbar-shard").classList.add("hidden");
-      el("wallet-vp").textContent = "—";
-      el("wallet-rp").textContent = "—";
-      el("wallet-kc").textContent = "—";
-      updateSessionIndicator();
-      showAuthScreen(true);
-      showToast(t("logged_out"));
+      try {
+        await window.pywebview.api.logout();
+        state.authenticated = false;
+        state.storeData = null;
+        state.loadoutData = null;
+        state.collectionData = null;
+        state.staleTabs = { store: false, loadout: false, collection: false };
+        el("topbar-player").textContent = "—";
+        el("topbar-shard").classList.add("hidden");
+        el("wallet-vp").textContent = "—";
+        el("wallet-rp").textContent = "—";
+        el("wallet-kc").textContent = "—";
+        showAuthError("");
+        setAuthLoading(false);
+        updateSessionIndicator();
+        showAuthScreen(true);
+        showToast(t("logged_out"));
+      } catch (err) {
+        showError({ message: err?.message || t("error_generic") });
+      }
     });
 
-    el("btn-open-data-dir").addEventListener("click", () => {
-      window.pywebview.api.open_data_folder();
+    el("btn-open-data-dir").addEventListener("click", async () => {
+      try {
+        const res = await window.pywebview.api.open_data_folder();
+        if (!res.ok) showError(res);
+      } catch (err) {
+        showError({ message: err?.message || t("error_generic") });
+      }
     });
 
-    el("btn-open-github").addEventListener("click", () => {
-      window.pywebview.api.open_external_url("https://github.com/Said5841/Valo-Market");
+    el("btn-open-github").addEventListener("click", async () => {
+      try {
+        const res = await window.pywebview.api.open_external_url("https://github.com/Said5841/Valo-Market");
+        if (!res.ok) showError(res);
+      } catch (err) {
+        showError({ message: err?.message || t("error_generic") });
+      }
     });
 
     el("collection-search").addEventListener("input", (event) => {
@@ -553,19 +658,25 @@
   async function init() {
     bindEvents();
     startTimers();
-    const res = await window.pywebview.api.get_initial_state();
-    state.lang = res.language || "tr";
-    state.authenticated = Boolean(res.authenticated);
-    state.authUrl = res.auth_url || "";
-    el("about-version").textContent = res.version || "1.1.2";
-    el("about-data-dir").textContent = res.data_dir || "—";
-    applyTranslations();
+    try {
+      const res = await window.pywebview.api.get_initial_state();
+      state.lang = res.language || "tr";
+      state.theme = res.theme === "light" ? "light" : "dark";
+      state.authenticated = Boolean(res.authenticated);
+      state.authUrl = res.auth_url || "";
+      el("about-version").textContent = res.version || "1.1.3";
+      el("about-data-dir").textContent = res.data_dir || "—";
+      applyTranslations();
 
-    if (state.authenticated) {
-      showAuthScreen(false);
-      await loadStore(true, false);
-    } else {
+      if (state.authenticated) {
+        showAuthScreen(false);
+        await loadStore(true, false);
+      } else {
+        showAuthScreen(true);
+      }
+    } catch (err) {
       showAuthScreen(true);
+      showAuthError(err?.message || t("error_generic"));
     }
   }
 

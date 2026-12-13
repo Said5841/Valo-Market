@@ -28,13 +28,17 @@ Bilgisayarda Valorant istemcisinin açık olmasına gerek kalmadan, Riot Sign-On
 
 Telegram botu, Docker veya Python kurmadan doğrudan bilgisayarınızda kullanabileceğiniz grafik arayüzlü masaüstü uygulaması:
 
-- **İndirme:** En güncel `Valo-Market-Windows-x64.exe` (Windows) veya `Valo-Market-Linux-x64` (Linux) dosyasını [Releases](https://github.com/Said5841/Valo-Market/releases/latest) sayfasından indirin. (`SHA256SUMS.txt` ile dosya bütünlüğünü doğrulayabilirsiniz.)
-- **Windows:** `.exe` dosyasını çift tıklayıp çalıştırın. *(Kod imzalama sertifikası olmadığı için ilk açılışta SmartScreen uyarısı çıkarsa **Ek bilgi → Yine de çalıştır** seçin.)*
-- **Linux:** WebKitGTK kurulu olduğundan emin olun (`sudo apt install libwebkit2gtk-4.1-0 gir1.2-webkit2-4.1`), ardından:
-  ```bash
-  chmod +x Valo-Market-Linux-x64
-  ./Valo-Market-Linux-x64
-  ```
+- **İndirme:** En güncel kurulum (**Setup / `.deb`**) veya taşınabilir (**Portable**) dosyalarını [Releases](https://github.com/Said5841/Valo-Market/releases/latest) sayfasından indirin. (`SHA256SUMS.txt` ile dosya bütünlüğünü doğrulayabilirsiniz.)
+- **Windows:**
+  - *Kurulumlu (Setup):* `Valo-Market-Setup-Windows-x64.exe` dosyasını çalıştırıp kurun (Başlat Menüsü + isteğe bağlı Masaüstü kısayolu + Kaldırıcı).
+  - *Kurulumsuz (Portable):* `Valo-Market-Windows-x64.exe` dosyasını doğrudan çift tıklayın. *(Kod imzalama sertifikası olmadığı için ilk açılışta SmartScreen uyarısı çıkarsa **Ek bilgi → Yine de çalıştır** seçin.)*
+- **Linux:**
+  - *Kurulumlu (`.deb` — Ubuntu/Debian):* `sudo apt install ./Valo-Market-Linux-x64.deb` (gerekli WebKitGTK bağımlılıklarını otomatik kurar ve uygulama menüsüne ekler).
+  - *Kurulumsuz (Portable):* WebKitGTK kurulu olduğundan emin olun (`sudo apt install libwebkit2gtk-4.1-0 gir1.2-webkit2-4.1`), ardından:
+    ```bash
+    chmod +x Valo-Market-Linux-x64
+    ./Valo-Market-Linux-x64
+    ```
 - **Kaynaktan çalıştırma / derleme:**
   ```bash
   pip install -r desktop/requirements-desktop.txt
@@ -108,13 +112,17 @@ A multi-user and multilingual Telegram bot that interacts with the Riot Sign-On 
 
 Use Valo-Market directly on your computer with zero Telegram, Docker, or Python setup:
 
-- **Download:** Grab `Valo-Market-Windows-x64.exe` (Windows) or `Valo-Market-Linux-x64` (Linux) from the [latest release](https://github.com/Said5841/Valo-Market/releases/latest). Verify integrity with `SHA256SUMS.txt`.
-- **Windows:** Run the `.exe` directly. *(Because open-source releases are unsigned, SmartScreen may warn on first launch — click **More info → Run anyway**.)*
-- **Linux:** Ensure WebKitGTK is installed (`sudo apt install libwebkit2gtk-4.1-0 gir1.2-webkit2-4.1`), then:
-  ```bash
-  chmod +x Valo-Market-Linux-x64
-  ./Valo-Market-Linux-x64
-  ```
+- **Download:** Grab the installer (**Setup / `.deb`**) or portable binary from the [latest release](https://github.com/Said5841/Valo-Market/releases/latest). Verify integrity with `SHA256SUMS.txt`.
+- **Windows:**
+  - *Installer (Setup):* Run `Valo-Market-Setup-Windows-x64.exe` (Start Menu shortcut, optional Desktop shortcut, clean uninstaller).
+  - *Portable:* Run `Valo-Market-Windows-x64.exe` directly. *(Because open-source releases are unsigned, SmartScreen may warn on first launch — click **More info → Run anyway**.)*
+- **Linux:**
+  - *Installer (`.deb` — Ubuntu/Debian):* `sudo apt install ./Valo-Market-Linux-x64.deb` (automatically installs WebKitGTK dependencies and adds a desktop launcher).
+  - *Portable:* Ensure WebKitGTK is installed (`sudo apt install libwebkit2gtk-4.1-0 gir1.2-webkit2-4.1`), then:
+    ```bash
+    chmod +x Valo-Market-Linux-x64
+    ./Valo-Market-Linux-x64
+    ```
 - **Run / build from source:**
   ```bash
   pip install -r desktop/requirements-desktop.txt

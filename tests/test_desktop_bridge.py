@@ -41,19 +41,36 @@ def _make_api(tmp_path: Path) -> tuple[DesktopApi, MagicMock, MagicMock]:
 
 
 def test_settings_defaults_and_persistence(tmp_path: Path) -> None:
-    assert load_settings(tmp_path).language == DEFAULT_LANGUAGE
-    saved = save_settings(DesktopSettings(language="en"), tmp_path)
+    defaults = load_settings(tmp_path)
+    assert defaults.language == DEFAULT_LANGUAGE
+    assert defaults.theme == "dark"
+    saved = save_settings(DesktopSettings(language="en", theme="light"), tmp_path)
     assert saved.exists()
-    assert load_settings(tmp_path).language == "en"
-    assert load_settings(tmp_path).api_language == "en-US"
+    loaded = load_settings(tmp_path)
+    assert loaded.language == "en"
+    assert loaded.theme == "light"
+    assert loaded.api_language == "en-US"
 
 
 def test_settings_recovers_from_invalid_json_and_language(tmp_path: Path) -> None:
     (tmp_path / "settings.json").write_text("{broken", encoding="utf-8")
     assert load_settings(tmp_path).language == DEFAULT_LANGUAGE
+    assert load_settings(tmp_path).theme == "dark"
 
-    (tmp_path / "settings.json").write_text('{"language": "jp"}', encoding="utf-8")
-    assert load_settings(tmp_path).language == DEFAULT_LANGUAGE
+    (tmp_path / "settings.json").write_text('{"language": "jp", "theme": "neon"}', encoding="utf-8")
+    loaded = load_settings(tmp_path)
+    assert loaded.language == DEFAULT_LANGUAGE
+    assert loaded.theme == "dark"
+
+
+def test_theme_and_language_preserve_each_other(tmp_path: Path) -> None:
+    api, _, _ = _make_api(tmp_path)
+    assert api.set_theme("light") == {"ok": True, "theme": "light"}
+    assert api.set_language("en")["language"] == "en"
+    loaded = load_settings(tmp_path)
+    assert loaded.theme == "light"
+    assert loaded.language == "en"
+    assert api.get_initial_state()["theme"] == "light"
 
 
 def test_app_data_dir_env_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

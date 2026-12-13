@@ -18,7 +18,9 @@ from urllib.parse import urlparse
 from desktop import APP_VERSION
 from desktop.settings import (
     DEFAULT_LANGUAGE,
+    DEFAULT_THEME,
     SUPPORTED_DESKTOP_LANGUAGES,
+    SUPPORTED_THEMES,
     DesktopSettings,
     get_app_data_dir,
     load_settings,
@@ -127,6 +129,7 @@ class DesktopApi:
             "ok": True,
             "version": APP_VERSION,
             "language": self.settings.language,
+            "theme": self.settings.theme,
             "authenticated": bool(self.auth_client.has_saved_tokens()),
             "auth_url": self.auth_client.get_browser_auth_url(),
             "data_dir": str(self.data_dir),
@@ -137,7 +140,7 @@ class DesktopApi:
         normalized = str(lang or "").strip().lower()
         if normalized not in SUPPORTED_DESKTOP_LANGUAGES:
             normalized = DEFAULT_LANGUAGE
-        self.settings = DesktopSettings(language=normalized)
+        self.settings = DesktopSettings(language=normalized, theme=self.settings.theme)
         save_settings(self.settings, self.data_dir)
         self.store_client.language = self.settings.api_language
         return {
@@ -145,6 +148,14 @@ class DesktopApi:
             "language": normalized,
             "api_language": self.settings.api_language,
         }
+
+    def set_theme(self, theme: str) -> dict[str, Any]:
+        normalized = str(theme or "").strip().lower()
+        if normalized not in SUPPORTED_THEMES:
+            normalized = DEFAULT_THEME
+        self.settings = DesktopSettings(language=self.settings.language, theme=normalized)
+        save_settings(self.settings, self.data_dir)
+        return {"ok": True, "theme": normalized}
 
     def open_riot_login(self) -> dict[str, Any]:
         """Open a dedicated Riot Sign-On window and capture the OAuth redirect automatically."""
@@ -370,38 +381,56 @@ class DesktopApi:
             return _error_response(exc)
 
     def read_clipboard_text(self) -> dict[str, Any]:
-        """Read plain text from the system clipboard for 1-click redirect URL pasting."""
-        try:
-            import tkinter as tk
-
-            root = tk.Tk()
-            root.withdraw()
+        """Read plain text from the system clipboard without browser prompts or CMD flashes."""
+        if sys.platform == "win32":
             try:
-                text = root.clipboard_get()
-            finally:
-                root.destroy()
-            return {"ok": True, "text": str(text)}
-        except Exception:
-            pass
+                import ctypes
+                from ctypes import wintypes
 
-        try:
-            if sys.platform == "win32":
-                proc = subprocess.run(
-                    ["powershell", "-NoProfile", "-Command", "Get-Clipboard"],
-                    capture_output=True,
-                    text=True,
-                    timeout=5,
-                    check=True,
-                )
-                return {"ok": True, "text": proc.stdout.strip()}
-            for cmd in (["wl-paste", "-n"], ["xclip", "-selection", "clipboard", "-o"]):
+                cf_unicode_text = 13
+                user32 = ctypes.windll.user32
+                kernel32 = ctypes.windll.kernel32
+                user32.OpenClipboard.argtypes = [wintypes.HWND]
+                user32.OpenClipboard.restype = wintypes.BOOL
+                user32.GetClipboardData.argtypes = [wintypes.UINT]
+                user32.GetClipboardData.restype = wintypes.HANDLE
+                user32.CloseClipboard.argtypes = []
+                user32.CloseClipboard.restype = wintypes.BOOL
+                kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+                kernel32.GlobalLock.restype = ctypes.c_void_p
+                kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+                kernel32.GlobalUnlock.restype = wintypes.BOOL
+
+                if not user32.OpenClipboard(None):
+                    return {"ok": False, "code": "CLIPBOARD_BUSY", "message": "Clipboard is currently busy."}
                 try:
-                    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=True)
-                    return {"ok": True, "text": proc.stdout.strip()}
-                except Exception:
-                    continue
-        except Exception as exc:
-            return _error_response(exc)
+                    handle = user32.GetClipboardData(cf_unicode_text)
+                    if not handle:
+                        return {"ok": False, "code": "CLIPBOARD_EMPTY", "message": "Clipboard is empty."}
+                    ptr = kernel32.GlobalLock(handle)
+                    if not ptr:
+                        return {"ok": False, "code": "CLIPBOARD_EMPTY", "message": "Could not read clipboard text."}
+                    try:
+                        text = ctypes.wstring_at(ptr)
+                    finally:
+                        kernel32.GlobalUnlock(handle)
+                    return {"ok": True, "text": text.strip()}
+                finally:
+                    user32.CloseClipboard()
+            except Exception as exc:
+                return _error_response(exc)
+
+        commands = (["pbpaste"],) if sys.platform == "darwin" else (
+            ["wl-paste", "-n"],
+            ["xclip", "-selection", "clipboard", "-o"],
+            ["xsel", "-ob"],
+        )
+        for cmd in commands:
+            try:
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=True)
+                return {"ok": True, "text": proc.stdout.strip()}
+            except Exception:
+                continue
 
         return {"ok": False, "code": "CLIPBOARD_EMPTY", "message": "Clipboard is empty."}
 

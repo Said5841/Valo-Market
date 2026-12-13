@@ -15,7 +15,9 @@ SUPPORTED_DESKTOP_LANGUAGES = {
     "de": "de-DE",
 }
 
+SUPPORTED_THEMES = ("dark", "light")
 DEFAULT_LANGUAGE = "tr"
+DEFAULT_THEME = "dark"
 
 
 def get_app_data_dir() -> Path:
@@ -50,6 +52,7 @@ def get_resource_path(relative_path: str) -> Path:
 @dataclass
 class DesktopSettings:
     language: str = DEFAULT_LANGUAGE
+    theme: str = DEFAULT_THEME
 
     @property
     def api_language(self) -> str:
@@ -73,7 +76,10 @@ def load_settings(data_dir: Path | None = None) -> DesktopSettings:
         lang = str(raw.get("language", DEFAULT_LANGUAGE)).strip().lower()
         if lang not in SUPPORTED_DESKTOP_LANGUAGES:
             lang = DEFAULT_LANGUAGE
-        return DesktopSettings(language=lang)
+        theme = str(raw.get("theme", DEFAULT_THEME)).strip().lower()
+        if theme not in SUPPORTED_THEMES:
+            theme = DEFAULT_THEME
+        return DesktopSettings(language=lang, theme=theme)
     except (OSError, json.JSONDecodeError, TypeError, ValueError):
         return DesktopSettings()
 
@@ -84,5 +90,6 @@ def save_settings(settings: DesktopSettings, data_dir: Path | None = None) -> Pa
     target_dir.mkdir(parents=True, exist_ok=True)
     path = target_dir / "settings.json"
     lang = settings.language if settings.language in SUPPORTED_DESKTOP_LANGUAGES else DEFAULT_LANGUAGE
-    path.write_text(json.dumps({"language": lang}, indent=2), encoding="utf-8")
+    theme = settings.theme if settings.theme in SUPPORTED_THEMES else DEFAULT_THEME
+    path.write_text(json.dumps({"language": lang, "theme": theme}, indent=2), encoding="utf-8")
     return path
