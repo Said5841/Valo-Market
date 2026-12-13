@@ -1,6 +1,13 @@
 # 🎯 Valorant Store Telegram Bot (Valo-Market)
 
 <p align="center">
+  <a href="https://github.com/Said5841/Valo-Market/actions/workflows/ci.yml"><img src="https://github.com/Said5841/Valo-Market/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB.svg?logo=python&logoColor=white" alt="Python 3.11+">
+  <img src="https://img.shields.io/badge/Docker-Ready-2496ED.svg?logo=docker&logoColor=white" alt="Docker Ready">
+</p>
+
+<p align="center">
   <a href="#-türkçe">Türkçe</a> •
   <a href="#-english">English</a> •
   <a href="#-español">Español</a> •
