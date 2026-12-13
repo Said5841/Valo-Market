@@ -68,15 +68,44 @@ class DesktopApi:
         self._store_cache: dict[str, dict[str, Any]] = {}
         self._last_store_data: dict[str, Any] | None = None
         self._loadout_cache: dict[str, dict[str, Any]] = {}
+        self._raw_loadout_data: dict[str, Any] | None = None
         self._collection_cache: dict[str, dict[str, Any]] = {}
         self._cached_owned_item_ids: list[str] | None = None
+        self._prewarm_started = False
 
     def _clear_caches(self) -> None:
         self._store_cache.clear()
         self._last_store_data = None
         self._loadout_cache.clear()
+        self._raw_loadout_data = None
         self._collection_cache.clear()
         self._cached_owned_item_ids = None
+
+    def _start_catalog_prewarm(self) -> None:
+        """Warm weapons & buddies disk/memory caches for all languages in the background once."""
+        if self._prewarm_started:
+            return
+        self._prewarm_started = True
+        cache_dir = getattr(self.store_client, "cache_dir", None)
+        if cache_dir is None:
+            return
+
+        def _worker() -> None:
+            for api_lang in SUPPORTED_DESKTOP_LANGUAGES.values():
+                try:
+                    if api_lang in ValorantStoreClient._shared_weapons_caches and api_lang in ValorantStoreClient._shared_buddies_caches:
+                        continue
+                    warmer = ValorantStoreClient(
+                        auth_client=self.auth_client,
+                        language=api_lang,
+                        cache_dir=cache_dir,
+                    )
+                    warmer._get_weapons_data()
+                    warmer._get_buddies_data()
+                except Exception:
+                    continue
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def attach_window(self, window: Any) -> None:
         self._main_window = window
@@ -218,6 +247,21 @@ class DesktopApi:
             except Exception:
                 pass
 
+        for acc in data.get("accessory_store") or []:
+            type_id = acc.get("item_type_id") or ""
+            item_uuid = acc.get("uuid") or ""
+            if type_id and item_uuid:
+                try:
+                    t_name, a_name, a_icon = self.store_client._get_accessory_details(type_id, item_uuid)
+                    if t_name:
+                        acc["item_type_name"] = t_name
+                    if a_name:
+                        acc["name"] = a_name
+                    if a_icon is not None:
+                        acc["icon_url"] = a_icon
+                except Exception:
+                    pass
+
         return data
 
     def get_store_data(self, force: bool = False) -> dict[str, Any]:
@@ -258,6 +302,7 @@ class DesktopApi:
             self._store_cache.clear()
             self._last_store_data = copy.deepcopy(data)
             self._store_cache[lang] = data
+            self._start_catalog_prewarm()
             return {"ok": True, "data": data, "cached": False}
         except Exception as exc:
             return _error_response(exc)
@@ -268,10 +313,24 @@ class DesktopApi:
             if not force and lang in self._loadout_cache:
                 return {"ok": True, "data": self._loadout_cache[lang], "cached": True}
 
-            result = self.store_client.fetch_player_loadout()
-            data = asdict(result)
+            if not force and self._raw_loadout_data is not None:
+                result = self.store_client.localize_loadout(self._raw_loadout_data)
+                data = asdict(result)
+                self._loadout_cache[lang] = data
+                return {"ok": True, "data": data, "cached": True}
+
             if force:
                 self._loadout_cache.clear()
+                self._raw_loadout_data = None
+
+            raw = self.store_client.fetch_raw_loadout()
+            if isinstance(raw, dict) and "guns" in raw:
+                self._raw_loadout_data = raw
+                result = self.store_client.localize_loadout(raw)
+            else:
+                result = self.store_client.fetch_player_loadout()
+
+            data = asdict(result)
             self._loadout_cache[lang] = data
             return {"ok": True, "data": data, "cached": False}
         except Exception as exc:

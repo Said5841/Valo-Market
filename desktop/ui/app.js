@@ -34,10 +34,8 @@
   function setRefreshing(active) {
     const btn = el("btn-refresh");
     const icon = el("refresh-icon");
-    const label = el("refresh-label");
     btn.disabled = active;
     icon.classList.toggle("spinning", active);
-    label.textContent = active ? t("refreshing") : t("btn_refresh");
   }
 
   function formatDuration(totalSeconds) {
@@ -220,7 +218,9 @@
           <article class="skin-card">
             <div class="skin-type">${escapeHtml(item.item_type_name)}</div>
             <div class="skin-img-wrap">
-              ${item.icon_url ? `<img src="${escapeHtml(item.icon_url)}" alt="">` : ""}
+              ${item.icon_url
+                ? `<img src="${escapeHtml(item.icon_url)}" alt="">`
+                : `<div class="title-preview">${escapeHtml(item.name)}</div>`}
             </div>
             <div>
               <div class="skin-name">${escapeHtml(item.name)}</div>
@@ -326,7 +326,8 @@
       renderSkeletons("store-grid", 4);
       el("bundle-container").innerHTML = "";
     }
-    setRefreshing(true);
+    const showSpin = force || !state.storeData;
+    if (showSpin) setRefreshing(true);
     try {
       const res = await window.pywebview.api.get_store_data(force);
       if (!res.ok) {
@@ -343,7 +344,7 @@
       }
       renderStoreViews();
     } finally {
-      setRefreshing(false);
+      if (showSpin) setRefreshing(false);
     }
   }
 
@@ -353,7 +354,8 @@
     if (!silent && !state.loadoutData) {
       el("loadout-container").innerHTML = `<div class="empty-state"><p>${escapeHtml(t("loading"))}</p></div>`;
     }
-    setRefreshing(true);
+    const showSpin = force || !state.loadoutData;
+    if (showSpin) setRefreshing(true);
     try {
       const res = await window.pywebview.api.get_loadout_data(force);
       if (!res.ok) {
@@ -365,7 +367,7 @@
       state.staleTabs.loadout = false;
       renderLoadout();
     } finally {
-      setRefreshing(false);
+      if (showSpin) setRefreshing(false);
     }
   }
 
@@ -375,7 +377,8 @@
     if (!silent && !state.collectionData) {
       el("collection-container").innerHTML = `<div class="empty-state"><p>${escapeHtml(t("loading"))}</p></div>`;
     }
-    setRefreshing(true);
+    const showSpin = force || !state.collectionData;
+    if (showSpin) setRefreshing(true);
     try {
       const res = await window.pywebview.api.get_collection_data(force);
       if (!res.ok) {
@@ -387,7 +390,7 @@
       state.staleTabs.collection = false;
       renderCollection();
     } finally {
-      setRefreshing(false);
+      if (showSpin) setRefreshing(false);
     }
   }
 
@@ -409,6 +412,7 @@
   }
 
   async function changeLanguage(lang) {
+    if (!lang || lang === state.lang) return;
     const res = await window.pywebview.api.set_language(lang);
     if (!res.ok) return;
     state.lang = res.language;
@@ -553,7 +557,7 @@
     state.lang = res.language || "tr";
     state.authenticated = Boolean(res.authenticated);
     state.authUrl = res.auth_url || "";
-    el("about-version").textContent = res.version || "1.1.1";
+    el("about-version").textContent = res.version || "1.1.2";
     el("about-data-dir").textContent = res.data_dir || "—";
     applyTranslations();
 

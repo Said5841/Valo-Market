@@ -137,7 +137,7 @@ def test_get_store_data_serialization(tmp_path: Path) -> None:
 
 def test_get_loadout_and_collection_serialization(tmp_path: Path) -> None:
     api, _, store = _make_api(tmp_path)
-    store.fetch_player_loadout.return_value = PlayerLoadoutResult(
+    loadout_result = PlayerLoadoutResult(
         player_name="Player#TR1",
         account_level=150,
         player_card_name="Test Card",
@@ -147,10 +147,20 @@ def test_get_loadout_and_collection_serialization(tmp_path: Path) -> None:
         total_owned_skins=42,
         shard="eu",
     )
+    store.fetch_raw_loadout.return_value = {"guns": []}
+    store.localize_loadout.return_value = loadout_result
     loadout = api.get_loadout_data()
     assert loadout["ok"] is True
     assert loadout["data"]["account_level"] == 150
     assert loadout["data"]["guns"][0]["weapon_name"] == "Vandal"
+
+    # Switching language re-localizes cached raw loadout without calling fetch_raw_loadout again
+    api.set_language("en")
+    loadout_en = api.get_loadout_data(force=False)
+    assert loadout_en["ok"] is True
+    assert loadout_en["cached"] is True
+    assert store.fetch_raw_loadout.call_count == 1
+    assert store.localize_loadout.call_count == 2
 
     store.fetch_owned_skin_ids.return_value = ["id-1", "id-2", "id-3"]
     store.group_owned_skins.return_value = {
@@ -224,6 +234,65 @@ def test_collection_cache_and_logout_clears_caches(tmp_path: Path) -> None:
     assert api._cached_owned_item_ids is None
     assert api._store_cache == {}
     assert api._collection_cache == {}
+    assert api._raw_loadout_data is None
+
+
+@pytest.mark.parametrize(
+    ("type_id", "expected_path", "expected_label", "api_payload", "expected_icon"),
+    [
+        (
+            "3f296c07-64c3-494c-923b-fe692a4fa1bd",
+            "playercards",
+            "Oyuncu Kartı",
+            {"displayName": "Card A", "largeArt": "https://img/card.png"},
+            "https://img/card.png",
+        ),
+        (
+            "dd3bf334-87f3-40bd-b043-682a57a8dc3a",
+            "buddies/levels",
+            "Silah Uğurluğu",
+            {"displayName": "Buddy A", "displayIcon": "https://img/buddy.png"},
+            "https://img/buddy.png",
+        ),
+        (
+            "d5f120f8-ff8c-4aac-92ea-f2b5acbe9475",
+            "sprays",
+            "Sprey",
+            {"displayName": "Spray A", "fullTransparentIcon": "https://img/spray.png"},
+            "https://img/spray.png",
+        ),
+        (
+            "de7caa6b-adf7-4588-bbd1-143831e786c6",
+            "playertitles",
+            "Unvan",
+            {"titleText": "Clutch"},
+            "",
+        ),
+    ],
+)
+def test_accessory_details_uses_official_item_type_ids(
+    type_id: str,
+    expected_path: str,
+    expected_label: str,
+    api_payload: dict,
+    expected_icon: str,
+) -> None:
+    from valorant_store import ValorantStoreClient
+
+    ValorantStoreClient._accessory_cache.clear()
+    client = ValorantStoreClient(auth_client=MagicMock(), language="tr-TR")
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.json.return_value = {"data": api_payload}
+    client.session = MagicMock()
+    client.session.get.return_value = mock_resp
+
+    label, name, icon = client._get_accessory_details(type_id, "item-uuid-test")
+    called_url = client.session.get.call_args[0][0]
+    assert f"/v1/{expected_path}/item-uuid-test?language=tr-TR" in called_url
+    assert label == expected_label
+    assert name == (api_payload.get("displayName") or api_payload.get("titleText"))
+    assert icon == expected_icon
 
 
 def test_error_mapping(tmp_path: Path) -> None:

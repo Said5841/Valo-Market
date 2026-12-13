@@ -60,6 +60,7 @@ class AccessoryItem:
     item_type_name: str
     icon_url: str
     price: int
+    item_type_id: str = ""
 
 
 @dataclass
@@ -121,6 +122,9 @@ class ValorantStoreClient:
     _shared_weapons_caches: Dict[str, Dict[str, Any]] = {}
     _shared_buddies_caches: Dict[str, Dict[str, str]] = {}
     _shard_cache: Dict[str, str] = {}
+    _card_cache: Dict[tuple[str, str], tuple[str, str]] = {}
+    _title_cache: Dict[tuple[str, str], str] = {}
+    _accessory_cache: Dict[tuple[str, str, str], tuple[str, str, str]] = {}
     _client_version_cache: Optional[tuple[str, float]] = None
 
     def __init__(
@@ -250,26 +254,69 @@ class ValorantStoreClient:
 
     def _get_accessory_details(self, item_type_id: str, item_id: str) -> tuple[str, str, str]:
         """Aksesuar mağazası eşyasının (kart, unvan, sprey, uğurluk) türünü, adını ve görselini çeker."""
-        type_names = {
-            "dbe8757a-9e92-4ed4-b39f-9dfc589691d4": ("Oyuncu Kartı", "playercards"),
-            "de7da847-4d01-4e42-99ab-62404e49405b": ("Unvan", "playertitles"),
-            "0e38b510-41a5-402a-9418-4228965f3f0a": ("Silah Uğurluğu", "buddies"),
-            "d354c595-4ccf-4c60-ab10-e6eead5923ca": ("Sprey", "sprays")
-        }
-        
-        fallback_type, api_path = type_names.get(item_type_id, ("Aksesuar", "playercards"))
-        url = f"https://valorant-api.com/v1/{api_path}/{item_id}?language={self.language}"
-        try:
-            resp = self.session.get(url, timeout=10)
-            if resp.status_code == 200:
-                data = resp.json().get("data", {})
-                name = data.get("displayName") or data.get("titleText") or "Aksesuar"
-                icon = data.get("displayIcon") or data.get("largeArt") or data.get("fullTransparentIcon") or ""
-                return fallback_type, name, icon
-        except Exception as e:
-            logger.warning(f"Aksesuar detayı alınamadı ({item_id}): {e}")
+        type_key = (item_type_id or "").lower()
+        cache_key = (self.language, type_key, (item_id or "").lower())
+        if cache_key in ValorantStoreClient._accessory_cache:
+            return ValorantStoreClient._accessory_cache[cache_key]
 
-        return fallback_type, "Aksesuar Eşyası", ""
+        localized_labels = {
+            "tr-TR": {"card": "Oyuncu Kartı", "title": "Unvan", "buddy": "Silah Uğurluğu", "spray": "Sprey", "fallback": "Aksesuar"},
+            "en-US": {"card": "Player Card", "title": "Player Title", "buddy": "Gun Buddy", "spray": "Spray", "fallback": "Accessory"},
+            "es-ES": {"card": "Tarjeta de Jugador", "title": "Título", "buddy": "Amuleto", "spray": "Grafiti", "fallback": "Accesorio"},
+            "de-DE": {"card": "Spielerkarte", "title": "Titel", "buddy": "Talisman", "spray": "Spray", "fallback": "Zubehör"},
+        }
+        labels = localized_labels.get(self.language, localized_labels["en-US"])
+
+        # Official Riot ItemTypeID UUIDs (+ legacy aliases for safety)
+        type_map = {
+            "3f296c07-64c3-494c-923b-fe692a4fa1bd": (labels["card"], "playercards"),
+            "dd3bf334-87f3-40bd-b043-682a57a8dc3a": (labels["buddy"], "buddies/levels"),
+            "d5f120f8-ff8c-4aac-92ea-f2b5acbe9475": (labels["spray"], "sprays"),
+            "de7caa6b-adf7-4588-bbd1-143831e786c6": (labels["title"], "playertitles"),
+            # Legacy fallback aliases
+            "dbe8757a-9e92-4ed4-b39f-9dfc589691d4": (labels["card"], "playercards"),
+            "de7da847-4d01-4e42-99ab-62404e49405b": (labels["title"], "playertitles"),
+            "0e38b510-41a5-402a-9418-4228965f3f0a": (labels["buddy"], "buddies/levels"),
+            "d354c595-4ccf-4c60-ab10-e6eead5923ca": (labels["spray"], "sprays"),
+        }
+
+        def _extract_name_and_icon(api_path: str, data: dict) -> tuple[str, str]:
+            name = data.get("displayName") or data.get("titleText") or labels["fallback"]
+            if api_path == "playercards":
+                icon = data.get("largeArt") or data.get("wideArt") or data.get("displayIcon") or ""
+            elif api_path == "sprays":
+                icon = data.get("fullTransparentIcon") or data.get("fullIcon") or data.get("displayIcon") or ""
+            elif api_path == "playertitles":
+                icon = ""
+            else:
+                icon = data.get("displayIcon") or ""
+            return name, icon
+
+        if type_key in type_map:
+            candidates = [type_map[type_key]]
+        else:
+            candidates = [
+                (labels["card"], "playercards"),
+                (labels["spray"], "sprays"),
+                (labels["buddy"], "buddies/levels"),
+                (labels["title"], "playertitles"),
+            ]
+
+        for label, api_path in candidates:
+            url = f"https://valorant-api.com/v1/{api_path}/{item_id}?language={self.language}"
+            try:
+                resp = self.session.get(url, timeout=10)
+                if resp.status_code == 200:
+                    data = resp.json().get("data", {})
+                    if data:
+                        name, icon = _extract_name_and_icon(api_path, data)
+                        result = (label, name, icon)
+                        ValorantStoreClient._accessory_cache[cache_key] = result
+                        return result
+            except Exception as e:
+                logger.warning(f"Aksesuar detayı alınamadı ({api_path}/{item_id}): {e}")
+
+        return labels["fallback"], labels["fallback"], ""
 
     def _get_weapons_data(self) -> Dict[str, Any]:
         """valorant-api.com üzerinden tüm silah, skin ve chroma verilerini dil bazlı bellek/disk önbelleğe alır."""
@@ -369,32 +416,42 @@ class ValorantStoreClient:
         return "Valorant Oyuncusu"
 
     def _get_player_card(self, card_uuid: str) -> tuple[str, str]:
-        """Oyuncu kartı adını ve büyük görselini çeker."""
+        """Oyuncu kartı adını ve büyük görselini çeker (dil + UUID önbellekli)."""
         default_art = "https://media.valorant-api.com/playercards/920957bd-4517-2e67-3402-92a0b782c678/largeart.png"
         if not card_uuid:
             return ("Standart Kart", default_art)
+        cache_key = (self.language, card_uuid.lower())
+        if cache_key in ValorantStoreClient._card_cache:
+            return ValorantStoreClient._card_cache[cache_key]
         try:
             url = f"{config.VALORANT_API_PLAYERCARD_URL}/{card_uuid}?language={self.language}"
             resp = self.session.get(url, timeout=8)
             if resp.status_code == 200:
                 data = resp.json().get("data", {})
-                return (
+                result = (
                     data.get("displayName", "Standart Kart"),
                     data.get("largeArt") or data.get("wideArt") or default_art
                 )
+                ValorantStoreClient._card_cache[cache_key] = result
+                return result
         except Exception as e:
             logger.warning(f"Oyuncu kartı bilgisi alınamadı: {e}")
         return ("Standart Kart", default_art)
 
     def _get_player_title(self, title_uuid: str) -> str:
-        """Oyuncu unvanını çeker."""
+        """Oyuncu unvanını çeker (dil + UUID önbellekli)."""
         if not title_uuid:
             return ""
+        cache_key = (self.language, title_uuid.lower())
+        if cache_key in ValorantStoreClient._title_cache:
+            return ValorantStoreClient._title_cache[cache_key]
         try:
             url = f"{config.VALORANT_API_PLAYERTITLE_URL}/{title_uuid}?language={self.language}"
             resp = self.session.get(url, timeout=8)
             if resp.status_code == 200:
-                return resp.json().get("data", {}).get("titleText", "")
+                title = resp.json().get("data", {}).get("titleText", "")
+                ValorantStoreClient._title_cache[cache_key] = title
+                return title
         except Exception:
             pass
         return ""
@@ -478,11 +535,8 @@ class ValorantStoreClient:
             )
         raise RuntimeError(f"Cüzdan verisi alınamadı. HTTP {resp.status_code}: {resp.text}")
 
-    def fetch_player_loadout(self, retry_on_auth_fail: bool = True) -> PlayerLoadoutResult:
-        """
-        Kullanıcının o an kuşanmış olduğu tüm silah skinlerini,
-        oyuncu kartını, unvanını ve hesap seviyesini çeker (Player Loadout).
-        """
+    def fetch_raw_loadout(self, retry_on_auth_fail: bool = True) -> Dict[str, Any]:
+        """Dil bağımsız ham loadout verisini Riot API'sinden tek seferde çeker."""
         tokens: RiotTokens = self.auth_client.authenticate()
         shard = self._get_player_shard(tokens)
         client_version = self._get_riot_client_version()
@@ -494,7 +548,6 @@ class ValorantStoreClient:
             "X-Riot-ClientPlatform": config.CLIENT_PLATFORM,
         }
 
-        # v3 playerloadout endpoint'i (Riot güncel standardı)
         loadout_url = f"https://pd.{shard}.a.pvp.net/personalization/v3/players/{tokens.puuid}/playerloadout"
         logger.info(f"Kullanıcı envanter/loadout verisi çekiliyor: {loadout_url}")
         resp = self.session.get(loadout_url, headers=headers, timeout=15)
@@ -506,42 +559,49 @@ class ValorantStoreClient:
                     self.auth_client.tokens_path.unlink()
                 except Exception:
                     pass
-            return self.fetch_player_loadout(retry_on_auth_fail=False)
+            return self.fetch_raw_loadout(retry_on_auth_fail=False)
 
         if resp.status_code != 200:
             raise RuntimeError(f"Loadout verisi alınamadı. HTTP {resp.status_code}: {resp.text}")
 
         loadout_data = resp.json()
-        guns_data = loadout_data.get("Guns", [])
         identity_data = loadout_data.get("Identity", {})
+        guns = [
+            {
+                "gun_uuid": (g.get("ID") or "").lower(),
+                "lvl_uuid": (g.get("SkinLevelID") or "").lower(),
+                "chr_uuid": (g.get("ChromaID") or "").lower(),
+                "charm_lvl_uuid": g.get("CharmLevelID"),
+            }
+            for g in loadout_data.get("Guns", [])
+        ]
 
-        # Oyuncu profil detayları
-        player_name = self._decode_player_name(tokens.id_token)
-        account_level = self._get_account_level(shard, tokens.puuid, headers) or identity_data.get("AccountLevel", 0)
-        card_uuid = identity_data.get("PlayerCardID", "")
-        card_name, card_image = self._get_player_card(card_uuid)
-        title_uuid = identity_data.get("PlayerTitleID", "")
-        title_text = self._get_player_title(title_uuid)
-        total_owned = self._get_total_owned_skins(shard, tokens.puuid, headers)
+        return {
+            "player_name": self._decode_player_name(tokens.id_token),
+            "account_level": self._get_account_level(shard, tokens.puuid, headers) or identity_data.get("AccountLevel", 0),
+            "card_uuid": identity_data.get("PlayerCardID", ""),
+            "title_uuid": identity_data.get("PlayerTitleID", ""),
+            "total_owned_skins": self._get_total_owned_skins(shard, tokens.puuid, headers),
+            "shard": shard,
+            "guns": guns,
+        }
 
-        # Silah ve skin haritasını yükle
+    def localize_loadout(self, raw: Dict[str, Any]) -> PlayerLoadoutResult:
+        """Ham loadout verisini seçili dildeki bellek/disk önbellekleriyle yerelleştirir."""
+        card_name, card_image = self._get_player_card(raw.get("card_uuid", ""))
+        title_text = self._get_player_title(raw.get("title_uuid", ""))
+
         cache = self._get_weapons_data()
         weapon_map = cache.get("weapon_map", {})
         skin_map = cache.get("skin_map", {})
 
         equipped_guns: List[EquippedGun] = []
-        for gun in guns_data:
-            gun_uuid = gun.get("ID", "").lower()
-            lvl_uuid = gun.get("SkinLevelID", "").lower()
-            chr_uuid = gun.get("ChromaID", "").lower()
-            charm_lvl_uuid = gun.get("CharmLevelID")
-
-            w_info = weapon_map.get(gun_uuid, {})
+        for gun in raw.get("guns", []):
+            w_info = weapon_map.get(gun.get("gun_uuid", ""), {})
             w_name = w_info.get("name", "Bilinmeyen Silah")
             w_cat = w_info.get("category", "")
 
-            # Skin ve stil bilgisi
-            skin_info = skin_map.get(chr_uuid) or skin_map.get(lvl_uuid)
+            skin_info = skin_map.get(gun.get("chr_uuid", "")) or skin_map.get(gun.get("lvl_uuid", ""))
             if skin_info:
                 skin_name = skin_info.get("skin", w_name)
                 icon_url = skin_info.get("icon")
@@ -549,6 +609,7 @@ class ValorantStoreClient:
                 skin_name = f"Standart {w_name}"
                 icon_url = None
 
+            charm_lvl_uuid = gun.get("charm_lvl_uuid")
             charm_name = self._get_buddy_details(charm_lvl_uuid) if charm_lvl_uuid else None
 
             equipped_guns.append(
@@ -557,23 +618,30 @@ class ValorantStoreClient:
                     category=w_cat,
                     skin_name=skin_name,
                     icon_url=icon_url,
-                    charm_name=charm_name
+                    charm_name=charm_name,
                 )
             )
 
-        # Silahları kategoriye göre düzenle
         equipped_guns.sort(key=lambda g: (CATEGORY_ORDER.get(g.category, 99), g.weapon_name))
 
         return PlayerLoadoutResult(
-            player_name=player_name,
-            account_level=account_level,
+            player_name=raw.get("player_name", "Valorant Oyuncusu"),
+            account_level=raw.get("account_level", 0),
             player_card_name=card_name,
             player_card_image=card_image,
             player_title=title_text,
             guns=equipped_guns,
-            total_owned_skins=total_owned,
-            shard=shard
+            total_owned_skins=raw.get("total_owned_skins", 0),
+            shard=raw.get("shard", "eu"),
         )
+
+    def fetch_player_loadout(self, retry_on_auth_fail: bool = True) -> PlayerLoadoutResult:
+        """
+        Kullanıcının o an kuşanmış olduğu tüm silah skinlerini,
+        oyuncu kartını, unvanını ve hesap seviyesini çeker (Player Loadout).
+        """
+        raw = self.fetch_raw_loadout(retry_on_auth_fail=retry_on_auth_fail)
+        return self.localize_loadout(raw)
 
     def fetch_owned_skin_ids(self, retry_on_auth_fail: bool = True) -> List[str]:
         """Kullanıcının sahip olduğu skin level/item UUID listesini Riot API'sinden çeker."""
@@ -780,7 +848,8 @@ class ValorantStoreClient:
                                 name=a_name,
                                 item_type_name=t_name,
                                 icon_url=a_icon,
-                                price=kc_cost
+                                price=kc_cost,
+                                item_type_id=item_type_id,
                             )
                         )
 
