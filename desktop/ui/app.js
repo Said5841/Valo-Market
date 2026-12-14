@@ -135,6 +135,24 @@
     el("app-shell").classList.toggle("hidden", show);
   }
 
+  function handleAuthExpired() {
+    state.authenticated = false;
+    state.storeData = null;
+    state.loadoutData = null;
+    state.collectionData = null;
+    state.staleTabs = { store: false, loadout: false, collection: false };
+    el("topbar-player").textContent = "—";
+    el("topbar-shard").classList.add("hidden");
+    el("wallet-vp").textContent = "—";
+    el("wallet-rp").textContent = "—";
+    el("wallet-kc").textContent = "—";
+    showError(null);
+    setAuthLoading(false);
+    updateSessionIndicator();
+    showAuthScreen(true);
+    showAuthError(t("error_auth_expired"));
+  }
+
   function showError(res) {
     const banner = el("error-banner");
     const reloginBtn = el("btn-error-relogin");
@@ -371,6 +389,10 @@
     try {
       const res = await window.pywebview.api.get_store_data(force);
       if (!res.ok) {
+        if (res.code === "AUTH_EXPIRED") {
+          handleAuthExpired();
+          return;
+        }
         if (!state.storeData) el("store-grid").innerHTML = "";
         showError(res);
         return;
@@ -401,6 +423,10 @@
     try {
       const res = await window.pywebview.api.get_loadout_data(force);
       if (!res.ok) {
+        if (res.code === "AUTH_EXPIRED") {
+          handleAuthExpired();
+          return;
+        }
         if (!state.loadoutData) el("loadout-container").innerHTML = "";
         showError(res);
         return;
@@ -426,6 +452,10 @@
     try {
       const res = await window.pywebview.api.get_collection_data(force);
       if (!res.ok) {
+        if (res.code === "AUTH_EXPIRED") {
+          handleAuthExpired();
+          return;
+        }
         if (!state.collectionData) el("collection-container").innerHTML = "";
         showError(res);
         return;
@@ -664,7 +694,7 @@
       state.theme = res.theme === "light" ? "light" : "dark";
       state.authenticated = Boolean(res.authenticated);
       state.authUrl = res.auth_url || "";
-      el("about-version").textContent = res.version || "1.1.3";
+      el("about-version").textContent = res.version || "1.1.4";
       el("about-data-dir").textContent = res.data_dir || "—";
       applyTranslations();
 

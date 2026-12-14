@@ -22,6 +22,11 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 logger = logging.getLogger("RiotAuth")
 
 
+def _has_interactive_stdin() -> bool:
+    """PyInstaller --windowed modunda sys.stdin None olabilir; guvenli TTY kontrolu."""
+    return bool(sys.stdin is not None and getattr(sys.stdin, "isatty", lambda: False)())
+
+
 class RiotAuthError(Exception):
     """Riot kimlik doğrulama hataları için özel istisna sınıfı."""
     pass
@@ -319,7 +324,7 @@ class RiotAuthClient:
         # Hata durumları (Geçersiz şifre, rate limit, Captcha vb.)
         error_name = login_data.get("error", "bilinmeyen_hata")
         if error_name == "auth_failure":
-            if sys.stdin.isatty():
+            if _has_interactive_stdin():
                 logger.warning("Riot doğrudan API şifre girişini reddetti (Captcha / Cloudflare WAF veya hatalı bilgi).")
                 logger.info("Tarayıcı üzerinden resmi Riot giriş akışına geçiliyor...")
                 return self._authorize_via_browser()
@@ -367,7 +372,7 @@ class RiotAuthClient:
         email = mfa_data.get("multifactor", {}).get("email", "hesabınıza kayıtlı e-posta")
         logger.warning(f"Hesapta 2FA aktif! Doğrulama kodu şuraya gönderildi: {email}")
 
-        if not sys.stdin.isatty():
+        if not _has_interactive_stdin():
             raise Riot2FARequiredError(
                 "Hesapta 2FA aktif veya oturum yenilenmeli.\n"
                 "👉 Lütfen bu sohbete /token yazarak tarayıcı üzerinden yeni giriş bağlantınızı gönderin."
@@ -468,7 +473,7 @@ class RiotAuthClient:
         if not tokens:
             # Çoklu kullanıcı / Telegram bot modunda (user_id varsa) başka kullanıcının oturumu için
             # .env içindeki admin kullanıcı adı/şifresiyle giriş denenmemelidir.
-            if self.user_id is not None or not sys.stdin.isatty():
+            if self.user_id is not None or not _has_interactive_stdin():
                 raise RiotAuthError(
                     "Riot oturumunuzun süresi doldu. Lütfen yeniden giriş yapın."
                 )

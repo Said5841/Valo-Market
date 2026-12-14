@@ -315,6 +315,10 @@ class DesktopApi:
             self._store_cache[lang] = data
             self._start_catalog_prewarm()
             return {"ok": True, "data": data, "cached": False}
+        except RiotAuthError as exc:
+            self.auth_client.clear_session()
+            self._clear_caches()
+            return _error_response(exc)
         except Exception as exc:
             return _error_response(exc)
 
@@ -344,6 +348,10 @@ class DesktopApi:
             data = asdict(result)
             self._loadout_cache[lang] = data
             return {"ok": True, "data": data, "cached": False}
+        except RiotAuthError as exc:
+            self.auth_client.clear_session()
+            self._clear_caches()
+            return _error_response(exc)
         except Exception as exc:
             return _error_response(exc)
 
@@ -377,6 +385,10 @@ class DesktopApi:
             data = self._format_collection(grouped)
             self._collection_cache[lang] = data
             return {"ok": True, "data": data, "cached": not force and self._cached_owned_item_ids is not None}
+        except RiotAuthError as exc:
+            self.auth_client.clear_session()
+            self._clear_caches()
+            return _error_response(exc)
         except Exception as exc:
             return _error_response(exc)
 

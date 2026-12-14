@@ -313,16 +313,30 @@ def test_accessory_details_uses_official_item_type_ids(
 
 
 def test_error_mapping(tmp_path: Path) -> None:
-    api, _, store = _make_api(tmp_path)
+    api, auth, store = _make_api(tmp_path)
 
     store.fetch_daily_store.side_effect = RiotAuthError("expired")
-    assert api.get_store_data()["code"] == "AUTH_EXPIRED"
+    res = api.get_store_data()
+    assert res["code"] == "AUTH_EXPIRED"
+    auth.clear_session.assert_called_once()
 
     store.fetch_daily_store.side_effect = RuntimeError("Bu hesapta Valorant mağazası bulunamadı (HTTP 404).")
     assert api.get_store_data()["code"] == "NO_PROFILE"
 
     store.fetch_daily_store.side_effect = RuntimeError("Unexpected failure")
     assert api.get_store_data()["code"] == "ERROR"
+
+
+def test_riot_auth_windowed_none_stdin_raises_auth_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from riot_auth import RiotAuthClient
+
+    monkeypatch.setattr("riot_auth.sys.stdin", None)
+    client = RiotAuthClient(
+        cookies_path=tmp_path / "cookies.json",
+        tokens_path=tmp_path / "tokens.json",
+    )
+    with pytest.raises(RiotAuthError):
+        client.authenticate()
 
 
 @pytest.mark.parametrize(
