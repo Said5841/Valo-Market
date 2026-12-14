@@ -107,6 +107,10 @@ def build() -> Path:
         add_data,
         "--hidden-import",
         "webview",
+        "--hidden-import",
+        "pystray",
+        "--hidden-import",
+        "PIL",
     ]
 
     if sys.platform == "win32":

@@ -53,6 +53,8 @@ def get_resource_path(relative_path: str) -> Path:
 class DesktopSettings:
     language: str = DEFAULT_LANGUAGE
     theme: str = DEFAULT_THEME
+    minimize_to_tray: bool = True
+    daily_notify: bool = True
 
     @property
     def api_language(self) -> str:
@@ -79,7 +81,14 @@ def load_settings(data_dir: Path | None = None) -> DesktopSettings:
         theme = str(raw.get("theme", DEFAULT_THEME)).strip().lower()
         if theme not in SUPPORTED_THEMES:
             theme = DEFAULT_THEME
-        return DesktopSettings(language=lang, theme=theme)
+        minimize_to_tray = bool(raw.get("minimize_to_tray", True))
+        daily_notify = bool(raw.get("daily_notify", True))
+        return DesktopSettings(
+            language=lang,
+            theme=theme,
+            minimize_to_tray=minimize_to_tray,
+            daily_notify=daily_notify,
+        )
     except (OSError, json.JSONDecodeError, TypeError, ValueError):
         return DesktopSettings()
 
@@ -91,5 +100,11 @@ def save_settings(settings: DesktopSettings, data_dir: Path | None = None) -> Pa
     path = target_dir / "settings.json"
     lang = settings.language if settings.language in SUPPORTED_DESKTOP_LANGUAGES else DEFAULT_LANGUAGE
     theme = settings.theme if settings.theme in SUPPORTED_THEMES else DEFAULT_THEME
-    path.write_text(json.dumps({"language": lang, "theme": theme}, indent=2), encoding="utf-8")
+    payload = {
+        "language": lang,
+        "theme": theme,
+        "minimize_to_tray": bool(settings.minimize_to_tray),
+        "daily_notify": bool(settings.daily_notify),
+    }
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     return path

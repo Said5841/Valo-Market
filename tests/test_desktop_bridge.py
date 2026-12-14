@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from datetime import UTC
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -380,3 +381,66 @@ def test_desktop_i18n_js_key_parity() -> None:
     base_keys = lang_blocks[DEFAULT_LANGUAGE]
     for lang, keys in lang_blocks.items():
         assert keys == base_keys, f"Key mismatch in desktop/ui/i18n.js for '{lang}': diff={keys ^ base_keys}"
+
+
+def test_updater_version_and_asset_selection(tmp_path: Path) -> None:
+    import hashlib
+
+    from desktop.updater import detect_install_mode, parse_version, select_release_asset, verify_sha256
+
+    assert parse_version("v1.2.0") > parse_version("v1.1.4")
+    assert parse_version("1.10.0") > parse_version("1.2.0")
+
+    assert detect_install_mode(frozen=False) == "source"
+    win_dir = tmp_path / "win"
+    win_dir.mkdir()
+    win_exe = win_dir / "Valo-Market.exe"
+    assert detect_install_mode(frozen=True, executable=win_exe, platform="win32") == "windows-portable"
+    (win_dir / "unins000.exe").write_text("", encoding="utf-8")
+    assert detect_install_mode(frozen=True, executable=win_exe, platform="win32") == "windows-setup"
+    assert detect_install_mode(frozen=True, executable=Path("/usr/bin/valo-market"), platform="linux") == "linux-deb"
+    assert detect_install_mode(frozen=True, executable=Path("/home/u/Valo-Market-Linux-x64"), platform="linux") == "linux-portable"
+
+    assets = [
+        {"name": "Valo-Market-Setup-Windows-x64.exe", "browser_download_url": "https://github.com/Said5841/Valo-Market/releases/download/v1.2.0/Valo-Market-Setup-Windows-x64.exe"},
+        {"name": "Valo-Market-Windows-x64.exe", "browser_download_url": "https://github.com/Said5841/Valo-Market/releases/download/v1.2.0/Valo-Market-Windows-x64.exe"},
+        {"name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/Said5841/Valo-Market/releases/download/v1.2.0/SHA256SUMS.txt"},
+    ]
+    asset, sums = select_release_asset(assets, "windows-setup")
+    assert asset is not None and asset["name"] == "Valo-Market-Setup-Windows-x64.exe"
+    assert sums is not None and sums["name"] == "SHA256SUMS.txt"
+
+    sample = tmp_path / "Valo-Market-Setup-Windows-x64.exe"
+    sample.write_bytes(b"valo-market-binary")
+    good_hash = hashlib.sha256(b"valo-market-binary").hexdigest()
+    assert verify_sha256(sample, f"{good_hash}  Valo-Market-Setup-Windows-x64.exe\n", "Valo-Market-Setup-Windows-x64.exe") is True
+    assert verify_sha256(sample, f"{'0' * 64}  Valo-Market-Setup-Windows-x64.exe\n", "Valo-Market-Setup-Windows-x64.exe") is False
+
+
+def test_tray_daily_notification_and_preferences(tmp_path: Path) -> None:
+    from datetime import datetime
+
+    from desktop.tray import TrayController
+
+    api, _, _ = _make_api(tmp_path)
+    res = api.set_preferences(minimize_to_tray=False, daily_notify=True)
+    assert res == {"ok": True, "minimize_to_tray": False, "daily_notify": True}
+    assert load_settings(tmp_path).minimize_to_tray is False
+
+    notified: list[tuple[str, str]] = []
+    tray = TrayController(
+        get_settings=lambda: api.settings,
+        get_daily_summary=lambda: ("Daily Store", "Prime Vandal (1775 VP)"),
+        on_show_window=lambda: None,
+        on_refresh_store=lambda: None,
+        on_quit=lambda: None,
+    )
+    tray.notify = lambda title, body: notified.append((title, body)) or True  # type: ignore[method-assign]
+
+    # Wrong minute -> does not fire
+    assert tray.check_daily_notification_tick(datetime(2026, 12, 15, 0, 0, tzinfo=UTC)) is False
+    # 00:01 UTC -> fires once
+    assert tray.check_daily_notification_tick(datetime(2026, 12, 15, 0, 1, tzinfo=UTC)) is True
+    # Same day second tick -> deduplicated
+    assert tray.check_daily_notification_tick(datetime(2026, 12, 15, 0, 1, tzinfo=UTC)) is False
+    assert notified == [("Daily Store", "Prime Vandal (1775 VP)")]

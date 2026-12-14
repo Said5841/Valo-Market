@@ -26,6 +26,8 @@ from desktop.settings import (
     load_settings,
     save_settings,
 )
+from desktop.updater import check_for_updates as _check_updates_api
+from desktop.updater import download_and_apply_update as _apply_update_api
 from riot_auth import RiotAuthClient, RiotAuthError
 from valorant_store import ValorantStoreClient
 
@@ -63,6 +65,8 @@ class DesktopApi:
             cache_dir=self.data_dir / "cache",
         )
         self._main_window: Any = None
+        self._tray: Any = None
+        self._on_quit_callback: Any = None
         self._login_lock = threading.Lock()
         self._login_active = False
 
@@ -112,6 +116,10 @@ class DesktopApi:
     def attach_window(self, window: Any) -> None:
         self._main_window = window
 
+    def attach_tray(self, tray: Any, on_quit: Any = None) -> None:
+        self._tray = tray
+        self._on_quit_callback = on_quit
+
     def _notify_main(self, callback_name: str, payload: str | None = None) -> None:
         if self._main_window is None:
             return
@@ -130,6 +138,8 @@ class DesktopApi:
             "version": APP_VERSION,
             "language": self.settings.language,
             "theme": self.settings.theme,
+            "minimize_to_tray": self.settings.minimize_to_tray,
+            "daily_notify": self.settings.daily_notify,
             "authenticated": bool(self.auth_client.has_saved_tokens()),
             "auth_url": self.auth_client.get_browser_auth_url(),
             "data_dir": str(self.data_dir),
@@ -140,7 +150,12 @@ class DesktopApi:
         normalized = str(lang or "").strip().lower()
         if normalized not in SUPPORTED_DESKTOP_LANGUAGES:
             normalized = DEFAULT_LANGUAGE
-        self.settings = DesktopSettings(language=normalized, theme=self.settings.theme)
+        self.settings = DesktopSettings(
+            language=normalized,
+            theme=self.settings.theme,
+            minimize_to_tray=self.settings.minimize_to_tray,
+            daily_notify=self.settings.daily_notify,
+        )
         save_settings(self.settings, self.data_dir)
         self.store_client.language = self.settings.api_language
         return {
@@ -153,9 +168,93 @@ class DesktopApi:
         normalized = str(theme or "").strip().lower()
         if normalized not in SUPPORTED_THEMES:
             normalized = DEFAULT_THEME
-        self.settings = DesktopSettings(language=self.settings.language, theme=normalized)
+        self.settings = DesktopSettings(
+            language=self.settings.language,
+            theme=normalized,
+            minimize_to_tray=self.settings.minimize_to_tray,
+            daily_notify=self.settings.daily_notify,
+        )
         save_settings(self.settings, self.data_dir)
         return {"ok": True, "theme": normalized}
+
+    def set_preferences(
+        self,
+        minimize_to_tray: bool | None = None,
+        daily_notify: bool | None = None,
+    ) -> dict[str, Any]:
+        self.settings = DesktopSettings(
+            language=self.settings.language,
+            theme=self.settings.theme,
+            minimize_to_tray=self.settings.minimize_to_tray if minimize_to_tray is None else bool(minimize_to_tray),
+            daily_notify=self.settings.daily_notify if daily_notify is None else bool(daily_notify),
+        )
+        save_settings(self.settings, self.data_dir)
+        return {
+            "ok": True,
+            "minimize_to_tray": self.settings.minimize_to_tray,
+            "daily_notify": self.settings.daily_notify,
+        }
+
+    def check_for_updates(self) -> dict[str, Any]:
+        return _check_updates_api(APP_VERSION)
+
+    def install_update(
+        self,
+        download_url: str,
+        asset_name: str,
+        checksum_url: str | None = None,
+        install_mode: str | None = None,
+    ) -> dict[str, Any]:
+        quit_fn = self._tray.quit_app if self._tray is not None else self._on_quit_callback
+        return _apply_update_api(
+            download_url=download_url,
+            asset_name=asset_name,
+            checksum_url=checksum_url,
+            install_mode=install_mode,
+            on_quit=quit_fn,
+        )
+
+    def get_daily_notification_summary(self) -> tuple[str, str]:
+        titles = {
+            "tr": "Valo-Market — Yeni Günlük Mağaza",
+            "en": "Valo-Market — New Daily Store",
+            "es": "Valo-Market — Nueva Tienda Diaria",
+            "de": "Valo-Market — Neuer Täglicher Shop",
+        }
+        fallbacks = {
+            "tr": "Günlük mağazan yenilendi! Görmek için Valo-Market'i aç.",
+            "en": "Your daily Valorant store has refreshed! Open Valo-Market to inspect.",
+            "es": "¡Tu tienda diaria se ha renovado! Abre Valo-Market para verla.",
+            "de": "Dein täglicher Shop wurde aktualisiert! Öffne Valo-Market.",
+        }
+        lang = self.settings.language
+        title = titles.get(lang, titles["en"])
+        if not self.auth_client.has_saved_tokens():
+            return title, fallbacks.get(lang, fallbacks["en"])
+        res = self.get_store_data(force=True)
+        if res.get("ok") and res.get("data", {}).get("items"):
+            names = [f"{it['name']} ({it.get('price') or '?'} VP)" for it in res["data"]["items"][:4]]
+            return title, " • ".join(names)
+        return title, fallbacks.get(lang, fallbacks["en"])
+
+    def send_test_notification(self) -> dict[str, Any]:
+        if self._tray is None:
+            return {"ok": False, "code": "TRAY_UNAVAILABLE", "message": "System tray is not active."}
+        titles = {
+            "tr": "Valo-Market Bildirim Testi",
+            "en": "Valo-Market Notification Test",
+            "es": "Valo-Market Prueba de Notificación",
+            "de": "Valo-Market Benachrichtigungstest",
+        }
+        bodies = {
+            "tr": "03:01 günlük mağaza bildirimleri bu şekilde görünecek.",
+            "en": "Daily store notifications at 00:01 UTC will look like this.",
+            "es": "Así se verán las notificaciones diarias de la tienda.",
+            "de": "So sehen tägliche Shop-Benachrichtigungen aus.",
+        }
+        lang = self.settings.language
+        sent = self._tray.notify(titles.get(lang, titles["en"]), bodies.get(lang, bodies["en"]))
+        return {"ok": sent}
 
     def open_riot_login(self) -> dict[str, Any]:
         """Open a dedicated Riot Sign-On window and capture the OAuth redirect automatically."""

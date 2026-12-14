@@ -140,6 +140,14 @@
       </header>
 
       <main class="content">
+        <div id="update-banner" class="update-banner hidden">
+          <span id="update-banner-text"></span>
+          <div class="error-actions">
+            <button id="btn-update-now" class="btn btn-sm btn-primary" type="button" data-i18n="btn_update_now">Update Now</button>
+            <button id="btn-update-dismiss" class="dismiss-btn" type="button" aria-label="Dismiss">&times;</button>
+          </div>
+        </div>
+
         <div id="error-banner" class="error-banner hidden">
           <span id="error-text"></span>
           <div class="error-actions">
@@ -252,16 +260,33 @@
               </div>
             </div>
             <div class="settings-card">
+              <h3 data-i18n="settings_tray_title">System Tray &amp; Notifications</h3>
+              <p data-i18n="settings_tray_desc"></p>
+              <label class="toggle-row">
+                <span data-i18n="toggle_minimize_tray">Minimize to system tray on close</span>
+                <input id="toggle-minimize-tray" type="checkbox" checked>
+              </label>
+              <label class="toggle-row">
+                <span data-i18n="toggle_daily_notify">Daily store notification at 00:01 UTC</span>
+                <input id="toggle-daily-notify" type="checkbox" checked>
+              </label>
+              <div class="settings-actions">
+                <button id="btn-test-notify" class="btn btn-sm" type="button" data-i18n="btn_test_notify">Send Test Notification</button>
+              </div>
+            </div>
+            <div class="settings-card">
               <h3 data-i18n="settings_about_title">About</h3>
               <div class="kv-row">
                 <span data-i18n="settings_version">Version</span>
-                <code id="about-version">1.1.4</code>
+                <code id="about-version">1.2.0</code>
               </div>
               <div class="kv-row">
                 <span data-i18n="settings_data_dir">Data Folder</span>
                 <code id="about-data-dir">—</code>
               </div>
+              <div id="update-status-text" class="update-status-text hidden"></div>
               <div class="settings-actions">
+                <button id="btn-check-updates" class="btn btn-sm btn-primary" type="button" data-i18n="btn_check_updates">Check for Updates</button>
                 <button id="btn-open-github" class="btn btn-sm" type="button" data-i18n="btn_open_github">GitHub Repository</button>
               </div>
             </div>

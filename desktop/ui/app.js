@@ -15,6 +15,7 @@
     bundleRemaining: 0,
     accessoryRemaining: 0,
     timerId: null,
+    pendingUpdate: null,
   };
 
   const t = (key) => {
@@ -550,6 +551,84 @@
     showAuthError(message || t("error_generic"));
   };
 
+  window.__trayRefreshStore = () => {
+    if (state.authenticated) loadStore(true, false);
+  };
+
+  async function runUpdateCheck(silent = true) {
+    const statusEl = el("update-status-text");
+    const checkBtn = el("btn-check-updates");
+    if (!silent) {
+      statusEl.textContent = t("update_checking");
+      statusEl.classList.remove("hidden");
+      checkBtn.disabled = true;
+    }
+    try {
+      const res = await window.pywebview.api.check_for_updates();
+      if (!res || !res.ok) {
+        if (!silent) {
+          statusEl.textContent = res?.message || t("error_generic");
+          statusEl.classList.remove("hidden");
+        }
+        return;
+      }
+      if (res.update_available) {
+        state.pendingUpdate = res;
+        el("update-banner-text").textContent = `${t("update_available_banner")} v${res.latest_version}`;
+        el("update-banner").classList.remove("hidden");
+        if (!silent) {
+          statusEl.textContent = `${t("update_available_banner")} v${res.latest_version}`;
+          statusEl.classList.remove("hidden");
+        }
+      } else if (!silent) {
+        statusEl.textContent = t("update_up_to_date");
+        statusEl.classList.remove("hidden");
+      }
+    } catch (err) {
+      if (!silent) {
+        statusEl.textContent = err?.message || t("error_generic");
+        statusEl.classList.remove("hidden");
+      }
+    } finally {
+      if (!silent) checkBtn.disabled = false;
+    }
+  }
+
+  async function applyPendingUpdate() {
+    const upd = state.pendingUpdate;
+    if (!upd) return;
+    if (!upd.download_url || !upd.asset_name) {
+      window.pywebview.api.open_external_url(upd.release_url || "https://github.com/Said5841/Valo-Market/releases/latest");
+      return;
+    }
+    const btn = el("btn-update-now");
+    btn.disabled = true;
+    showToast(t("update_downloading"));
+    try {
+      const res = await window.pywebview.api.install_update(
+        upd.download_url,
+        upd.asset_name,
+        upd.checksum_url || null,
+        upd.install_mode || null
+      );
+      if (!res || !res.ok) {
+        if (res?.code === "SOURCE_MODE") {
+          window.pywebview.api.open_external_url(upd.release_url);
+        }
+        showError(res);
+        btn.disabled = false;
+        return;
+      }
+      if (res.action === "deb_downloaded") {
+        showToast(`${t("update_deb_ready")} ${res.command}`);
+        btn.disabled = false;
+      }
+    } catch (err) {
+      showError({ message: err?.message || t("error_generic") });
+      btn.disabled = false;
+    }
+  }
+
   function bindEvents() {
     document.querySelectorAll(".nav-item").forEach((btn) => {
       btn.addEventListener("click", () => switchView(btn.getAttribute("data-view")));
@@ -567,6 +646,35 @@
 
     el("btn-auth-error-dismiss").addEventListener("click", () => showAuthError(""));
     el("btn-error-dismiss").addEventListener("click", () => showError(null));
+    el("btn-update-dismiss").addEventListener("click", () => el("update-banner").classList.add("hidden"));
+    el("btn-update-now").addEventListener("click", applyPendingUpdate);
+    el("btn-check-updates").addEventListener("click", () => runUpdateCheck(false));
+
+    el("toggle-minimize-tray").addEventListener("change", async (event) => {
+      try {
+        await window.pywebview.api.set_preferences(event.target.checked, null);
+      } catch (err) {
+        showError({ message: err?.message || t("error_generic") });
+      }
+    });
+
+    el("toggle-daily-notify").addEventListener("change", async (event) => {
+      try {
+        await window.pywebview.api.set_preferences(null, event.target.checked);
+      } catch (err) {
+        showError({ message: err?.message || t("error_generic") });
+      }
+    });
+
+    el("btn-test-notify").addEventListener("click", async () => {
+      try {
+        const res = await window.pywebview.api.send_test_notification();
+        if (res && res.ok) showToast(t("test_notify_sent"));
+        else showError(res || { message: t("error_generic") });
+      } catch (err) {
+        showError({ message: err?.message || t("error_generic") });
+      }
+    });
 
     el("btn-refresh").addEventListener("click", () => {
       if (state.view === "loadout") loadLoadout(true, false);
@@ -694,7 +802,9 @@
       state.theme = res.theme === "light" ? "light" : "dark";
       state.authenticated = Boolean(res.authenticated);
       state.authUrl = res.auth_url || "";
-      el("about-version").textContent = res.version || "1.1.4";
+      el("toggle-minimize-tray").checked = res.minimize_to_tray !== false;
+      el("toggle-daily-notify").checked = res.daily_notify !== false;
+      el("about-version").textContent = res.version || "1.2.0";
       el("about-data-dir").textContent = res.data_dir || "—";
       applyTranslations();
 
@@ -704,6 +814,7 @@
       } else {
         showAuthScreen(true);
       }
+      runUpdateCheck(true);
     } catch (err) {
       showAuthScreen(true);
       showAuthError(err?.message || t("error_generic"));

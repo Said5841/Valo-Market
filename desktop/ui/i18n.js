@@ -70,7 +70,20 @@ window.VM_I18N = {
     error_no_profile: "Bu hesapta aktif Valorant profili bulunamadı. Oyuna en az bir kez giriş yapmış bir hesap kullan.",
     error_generic: "Bir hata oluştu. Lütfen tekrar dene.",
     loading: "Yükleniyor...",
-    logged_out: "Oturum kapatıldı."
+    logged_out: "Oturum kapatıldı.",
+    update_available_banner: "Yeni sürüm mevcut:",
+    btn_update_now: "Şimdi Güncelle",
+    btn_check_updates: "Güncellemeleri Kontrol Et",
+    update_checking: "Güncellemeler kontrol ediliyor...",
+    update_up_to_date: "En güncel sürümü kullanıyorsun.",
+    update_downloading: "Güncelleme indiriliyor ve doğrulanıyor...",
+    update_deb_ready: "İndirildi! Kurmak için terminalde çalıştır:",
+    settings_tray_title: "Sistem Tepsisi & Bildirimler",
+    settings_tray_desc: "Pencereyi kapatınca arka planda çalışmaya devam et ve her gece 03:01'de bildirim al.",
+    toggle_minimize_tray: "Kapatınca sistem tepsisine küçült",
+    toggle_daily_notify: "Her gece 03:01'de günlük mağaza bildirimi gönder",
+    btn_test_notify: "Test Bildirimi Gönder",
+    test_notify_sent: "Test bildirimi gönderildi!"
   },
   en: {
     brand_sub: "Desktop",
@@ -142,7 +155,20 @@ window.VM_I18N = {
     error_no_profile: "No active Valorant profile found on this account. Use an account that has launched Valorant at least once.",
     error_generic: "Something went wrong. Please try again.",
     loading: "Loading...",
-    logged_out: "Signed out."
+    logged_out: "Signed out.",
+    update_available_banner: "New version available:",
+    btn_update_now: "Update Now",
+    btn_check_updates: "Check for Updates",
+    update_checking: "Checking for updates...",
+    update_up_to_date: "You are on the latest version.",
+    update_downloading: "Downloading and verifying update...",
+    update_deb_ready: "Downloaded! Install in terminal with:",
+    settings_tray_title: "System Tray & Notifications",
+    settings_tray_desc: "Keep running in the background when closed and get notified at 00:01 UTC (03:01 TR).",
+    toggle_minimize_tray: "Minimize to system tray on close",
+    toggle_daily_notify: "Daily store notification at 00:01 UTC",
+    btn_test_notify: "Send Test Notification",
+    test_notify_sent: "Test notification sent!"
   },
   es: {
     brand_sub: "Escritorio",
@@ -214,7 +240,20 @@ window.VM_I18N = {
     error_no_profile: "No se encontró perfil de Valorant en esta cuenta. Usa una cuenta que haya iniciado el juego al menos una vez.",
     error_generic: "Algo salió mal. Inténtalo de nuevo.",
     loading: "Cargando...",
-    logged_out: "Sesión cerrada."
+    logged_out: "Sesión cerrada.",
+    update_available_banner: "Nueva versión disponible:",
+    btn_update_now: "Actualizar ahora",
+    btn_check_updates: "Buscar actualizaciones",
+    update_checking: "Buscando actualizaciones...",
+    update_up_to_date: "Ya tienes la última versión.",
+    update_downloading: "Descargando y verificando actualización...",
+    update_deb_ready: "¡Descargado! Instala en la terminal con:",
+    settings_tray_title: "Bandeja del sistema y notificaciones",
+    settings_tray_desc: "Mantén la app en segundo plano y recibe alertas diarias al reiniciar la tienda.",
+    toggle_minimize_tray: "Minimizar a la bandeja al cerrar",
+    toggle_daily_notify: "Notificación diaria de tienda (00:01 UTC)",
+    btn_test_notify: "Enviar notificación de prueba",
+    test_notify_sent: "¡Notificación de prueba enviada!"
   },
   de: {
     brand_sub: "Desktop",
@@ -286,6 +325,19 @@ window.VM_I18N = {
     error_no_profile: "Kein aktives Valorant-Profil auf diesem Konto gefunden. Nutze ein Konto, das Valorant mindestens einmal gestartet hat.",
     error_generic: "Ein Fehler ist aufgetreten. Bitte versuche es erneut.",
     loading: "Wird geladen...",
-    logged_out: "Abgemeldet."
+    logged_out: "Abgemeldet.",
+    update_available_banner: "Neue Version verfügbar:",
+    btn_update_now: "Jetzt aktualisieren",
+    btn_check_updates: "Nach Updates suchen",
+    update_checking: "Suche nach Updates...",
+    update_up_to_date: "Du nutzt bereits die neueste Version.",
+    update_downloading: "Update wird heruntergeladen und geprüft...",
+    update_deb_ready: "Heruntergeladen! Im Terminal installieren:",
+    settings_tray_title: "System-Tray & Benachrichtigungen",
+    settings_tray_desc: "Beim Schließen im Hintergrund bleiben und um 00:01 UTC benachrichtigt werden.",
+    toggle_minimize_tray: "Beim Schließen in den Tray minimieren",
+    toggle_daily_notify: "Tägliche Shop-Benachrichtigung (00:01 UTC)",
+    btn_test_notify: "Test-Benachrichtigung senden",
+    test_notify_sent: "Test-Benachrichtigung gesendet!"
   }
 };

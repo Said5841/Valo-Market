@@ -21,6 +21,8 @@ SetupIconFile=..\..\desktop\ui\icon.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+CloseApplications=yes
+RestartApplications=yes
 UninstallDisplayIcon={app}\Valo-Market.exe
 
 [Tasks]

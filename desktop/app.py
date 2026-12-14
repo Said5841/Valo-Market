@@ -16,6 +16,7 @@ import webview
 from desktop import APP_NAME
 from desktop.bridge import DesktopApi
 from desktop.settings import get_resource_path
+from desktop.tray import TrayController
 
 
 def main() -> None:
@@ -31,6 +32,46 @@ def main() -> None:
         background_color="#0b0e14",
     )
     api.attach_window(window)
+
+    def _show_window() -> None:
+        try:
+            window.show()
+            window.restore()
+        except Exception:
+            pass
+
+    def _refresh_from_tray() -> None:
+        try:
+            window.evaluate_js("window.__trayRefreshStore && window.__trayRefreshStore()")
+        except Exception:
+            pass
+
+    def _quit_window() -> None:
+        try:
+            window.destroy()
+        except Exception:
+            pass
+
+    tray = TrayController(
+        get_settings=lambda: api.settings,
+        get_daily_summary=api.get_daily_notification_summary,
+        on_show_window=_show_window,
+        on_refresh_store=_refresh_from_tray,
+        on_quit=_quit_window,
+    )
+    api.attach_tray(tray, on_quit=_quit_window)
+
+    def _on_closing() -> bool:
+        allow_close = tray.handle_window_closing()
+        if not allow_close:
+            try:
+                window.hide()
+            except Exception:
+                return True
+        return allow_close
+
+    window.events.closing += _on_closing
+    tray.start()
 
     storage_dir = api.data_dir / "webview_profile"
     storage_dir.mkdir(parents=True, exist_ok=True)
@@ -48,6 +89,8 @@ def main() -> None:
             webview.start(gui="edgechromium")
         else:
             webview.start()
+    finally:
+        tray.stop()
 
 
 if __name__ == "__main__":

@@ -8,3 +8,5 @@ line-length = 120
 
 [tool.ruff.lint.per-file-ignores]
 "desktop/bridge.py" = ["BLE001", "S110", "S112"]
+"desktop/app.py" = ["BLE001", "S110"]
+"desktop/tray.py" = ["BLE001", "S110"]
